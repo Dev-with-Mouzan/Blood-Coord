@@ -41,10 +41,12 @@ export default function DonorRequestsPage() {
 function IncomingRequestsList() {
   const [requests, setRequests] = useState<DonorRequest[]>([]);
   const [loading, setLoading] = useState(true);
+  const [acceptingId, setAcceptingId] = useState<string | null>(null);
+  const [rejectingId, setRejectingId] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (signal?: AbortSignal) => {
     try {
-      setRequests(await requestsApi.listIncoming());
+      setRequests(await requestsApi.listIncoming(signal));
     } catch {
       setRequests([]);
     } finally {
@@ -53,24 +55,32 @@ function IncomingRequestsList() {
   }, []);
 
   useEffect(() => {
-    load();
+    const controller = new AbortController();
+    load(controller.signal);
+    return () => controller.abort();
   }, [load]);
 
   async function handleAccept(publicId: string) {
+    setAcceptingId(publicId);
     try {
       await requestsApi.acceptRequest(publicId);
       load();
     } catch {
       // handle silently
+    } finally {
+      setAcceptingId(null);
     }
   }
 
   async function handleReject(publicId: string) {
+    setRejectingId(publicId);
     try {
       await requestsApi.rejectRequest(publicId);
       load();
     } catch {
       // handle silently
+    } finally {
+      setRejectingId(null);
     }
   }
 
@@ -128,17 +138,27 @@ function IncomingRequestsList() {
                       <button
                         type="button"
                         onClick={() => handleAccept(req.public_id)}
-                        className="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500"
+                        disabled={acceptingId === req.public_id || rejectingId === req.public_id}
+                        className="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50"
                       >
-                        <Check size={14} weight="bold" />
+                        {acceptingId === req.public_id ? (
+                          <div className="h-3 w-3 animate-spin rounded-full border-2 border-white/30 border-t-white" />
+                        ) : (
+                          <Check size={14} weight="bold" />
+                        )}
                         Accept
                       </button>
                       <button
                         type="button"
                         onClick={() => handleReject(req.public_id)}
-                        className="inline-flex items-center gap-1 rounded-full border border-ink-900/20 px-3 py-1.5 text-xs font-semibold text-ink-600 hover:bg-ink-900/5"
+                        disabled={acceptingId === req.public_id || rejectingId === req.public_id}
+                        className="inline-flex items-center gap-1 rounded-full border border-ink-900/20 px-3 py-1.5 text-xs font-semibold text-ink-600 hover:bg-ink-900/5 disabled:cursor-not-allowed disabled:opacity-50"
                       >
-                        <X size={14} weight="bold" />
+                        {rejectingId === req.public_id ? (
+                          <div className="h-3 w-3 animate-spin rounded-full border-2 border-ink-400/30 border-t-ink-600" />
+                        ) : (
+                          <X size={14} weight="bold" />
+                        )}
                         Reject
                       </button>
                     </div>
@@ -158,9 +178,9 @@ function AcceptedRequestsList() {
   const [requests, setRequests] = useState<DonorRequest[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (signal?: AbortSignal) => {
     try {
-      setRequests(await requestsApi.listAccepted());
+      setRequests(await requestsApi.listAccepted(signal));
     } catch {
       setRequests([]);
     } finally {
@@ -169,7 +189,9 @@ function AcceptedRequestsList() {
   }, []);
 
   useEffect(() => {
-    load();
+    const controller = new AbortController();
+    load(controller.signal);
+    return () => controller.abort();
   }, [load]);
 
   return (

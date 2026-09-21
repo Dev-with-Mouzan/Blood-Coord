@@ -40,17 +40,34 @@ def get_blood_request_by_public_id(db: Session, public_id: str | uuid.UUID) -> B
         req = db.query(BloodRequest).filter(BloodRequest.public_id == str_val).first()
         if req is not None:
             return req
-    except Exception:
-        pass
+    except Exception as e:
+        import logging
+        logging.warning(f"Blood request lookup error: {e}")
 
     try:
         uuid_val = uuid.UUID(str_val) if not isinstance(public_id, uuid.UUID) else public_id
         return db.query(BloodRequest).filter(BloodRequest.public_id == uuid_val).first()
-    except Exception:
+    except Exception as e:
+        import logging
+        logging.warning(f"Blood request UUID lookup error: {e}")
         return None
 
 
+_ALLOWED_TRANSITIONS: dict[str, set[str]] = {
+    "PENDING": {"FULFILLED", "CLOSED"},
+    "FULFILLED": {"CLOSED"},
+    "CLOSED": set(),
+}
+
+
 def update_request_status(db: Session, blood_request, new_status: str):
+    current = blood_request.status
+    allowed = _ALLOWED_TRANSITIONS.get(current, set())
+    if new_status not in allowed:
+        raise ValueError(
+            f"Invalid status transition: {current} -> {new_status}. "
+            f"Allowed: {allowed or '(no transitions)'}"
+        )
     blood_request.status = new_status
     db.commit()
     db.refresh(blood_request)

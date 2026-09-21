@@ -57,7 +57,7 @@ export function Problem() {
                   {/* Mobile card */}
                   <li className="group relative overflow-hidden rounded-2xl border border-ink-900/8 bg-bone-50 py-5 sm:hidden">
                     <div className="flex items-center gap-3 px-5">
-                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-ink-950 text-blood-400 text-xs font-bold shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]">
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-ink-950 text-blood-400 text-xs font-bold shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]">
                         {i + 1}
                       </span>
                       <div>
@@ -73,22 +73,13 @@ export function Problem() {
 
                   {/* Desktop row */}
                   <li className="group relative hidden overflow-hidden border-t border-ink-900/10 py-8 transition-colors hover:bg-bone-100/70 sm:block md:py-10">
-                    <span
-                      aria-hidden="true"
-                      className="pointer-events-none absolute -top-5 right-2 select-none font-display text-[7rem] font-semibold leading-none tracking-tight text-ink-950/[0.05] transition-colors group-hover:text-blood-600/10 md:-top-7"
-                    >
-                      {String(i + 1).padStart(2, "0")}
-                    </span>
                     <div className="relative flex flex-col gap-4 sm:flex-row sm:gap-8">
                       <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-ink-950 text-blood-400 shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]">
                         <p.icon size={24} weight="duotone" />
                       </span>
                       <div>
-                        <h3 className="flex flex-wrap items-center gap-x-3 font-display text-xl font-semibold tracking-tight text-ink-950">
+                        <h3 className="font-display text-lg font-semibold tracking-tight text-ink-950">
                           {p.title}
-                          <span className="font-mono text-xs font-semibold tracking-widest text-ink-400">
-                            0{i + 1}
-                          </span>
                         </h3>
                         <p className="mt-2 max-w-[56ch] text-pretty leading-relaxed text-ink-600">
                           {p.body}

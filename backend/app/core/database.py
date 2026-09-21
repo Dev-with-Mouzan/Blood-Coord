@@ -1,9 +1,14 @@
-# SQLAlchemy engine/session
+# SQLAlchemy engine/session with retry logic
 
-from sqlalchemy import create_engine
+import time
+import logging
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker, declarative_base
+from sqlalchemy.exc import OperationalError, DBAPIError, InterfaceError
 
 from app.core.config import settings
+
+logger = logging.getLogger(__name__)
 
 # check_same_thread only needed for sqlite; harmless to set conditionally
 connect_args = (
@@ -26,10 +31,30 @@ SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 Base = declarative_base()
 
+MAX_RETRIES = 3
+RETRY_DELAY = 0.5
+
 
 def get_db():
-    db = SessionLocal()
-    try:
-        yield db
-    finally:
-        db.close()
+    """Database session dependency with retry on transient connection failures."""
+    for attempt in range(MAX_RETRIES):
+        db = SessionLocal()
+        try:
+            yield db
+            return
+        except (OperationalError, DBAPIError, InterfaceError) as e:
+            db.close()
+            if attempt < MAX_RETRIES - 1:
+                delay = RETRY_DELAY * (2 ** attempt)
+                logger.warning(
+                    "DB connection error (attempt %d/%d), retrying in %.1fs: %s",
+                    attempt + 1, MAX_RETRIES, delay, e,
+                )
+                time.sleep(delay)
+            else:
+                raise
+        finally:
+            try:
+                db.close()
+            except Exception:
+                pass

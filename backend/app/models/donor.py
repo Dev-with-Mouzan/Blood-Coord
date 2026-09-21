@@ -1,27 +1,17 @@
 # Donor model: name, age, gender, blood_group, phone, address,
 # last_donation_date, health_status, weight, available, eligible
 
-import uuid
-
 from sqlalchemy import Boolean, Column, Date, Float, Integer, String
-from sqlalchemy.dialects.postgresql import UUID as PG_UUID
-from sqlalchemy import String as GenericString
 
-from app.core.database import Base, engine
-
-
-def _uuid_column():
-    # Uses native UUID on Postgres, falls back to String on SQLite (dev default)
-    if engine.dialect.name == "postgresql":
-        return Column(PG_UUID(as_uuid=True), unique=True, default=uuid.uuid4, index=True)
-    return Column(GenericString(36), unique=True, default=lambda: str(uuid.uuid4()), index=True)
+from app.core.database import Base
+from app.core.utils import uuid_column
 
 
 class Donor(Base):
     __tablename__ = "donors"
 
     id = Column(Integer, primary_key=True, index=True)
-    public_id = _uuid_column()  # used everywhere else instead of phone number
+    public_id = uuid_column()
 
     name = Column(String, nullable=False)
     age = Column(Integer, nullable=False)

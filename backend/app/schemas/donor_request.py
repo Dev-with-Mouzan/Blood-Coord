@@ -22,7 +22,7 @@ class DonorRequestOut(BaseModel):
     address: str
     units_needed: int
     urgency: str
-    status: Literal["PENDING", "ACCEPTED", "REJECTED"]
+    status: Literal["PENDING", "ACCEPTED", "REJECTED", "COMPLETED"]
     requester_name: str
     created_at: datetime
 

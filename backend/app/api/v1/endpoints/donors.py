@@ -1,6 +1,6 @@
 # donor CRUD/profile
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from app.dependencies import get_current_donor
@@ -19,7 +19,7 @@ router = APIRouter(prefix="/donors", tags=["donors"])
 
 class DonorUpdate(BaseModel):
     name: str | None = Field(None, min_length=2, max_length=100)
-    age: int | None = Field(None, ge=16, le=100)
+    age: int | None = Field(None, ge=18, le=100)
     gender: str | None = Field(None, pattern="^(male|female|other)$")
     address: str | None = Field(None, min_length=3, max_length=500)
     weight: float | None = Field(None, ge=30, le=300)
@@ -67,7 +67,7 @@ def get_unread_count(
 ):
     count = (
         db.query(Notification)
-        .filter(Notification.donor_id == current_donor.id, Notification.is_read == False)
+        .filter(Notification.donor_id == current_donor.id, Notification.is_read.is_(False))
         .count()
     )
     return {"count": count}
@@ -97,7 +97,7 @@ def mark_all_read(
     db: Session = Depends(get_db),
 ):
     db.query(Notification).filter(
-        Notification.donor_id == current_donor.id, Notification.is_read == False
+        Notification.donor_id == current_donor.id, Notification.is_read.is_(False)
     ).update({"is_read": True})
     db.commit()
     return {"ok": True}
@@ -105,7 +105,10 @@ def mark_all_read(
 
 @router.get("/me/matching-requests", response_model=list[BloodRequestOut])
 def get_my_matching_requests(
+    limit: int = Query(50, ge=1, le=100),
+    offset: int = Query(0, ge=0),
     current_donor: Donor = Depends(get_current_donor),
     db: Session = Depends(get_db),
 ):
-    return find_matching_requests_for_donor(db, current_donor)
+    all_requests = find_matching_requests_for_donor(db, current_donor)
+    return all_requests[offset:offset + limit]

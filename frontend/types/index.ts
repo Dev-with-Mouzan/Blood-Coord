@@ -10,7 +10,7 @@ export type BloodGroup =
 
 export type UrgencyLevel = "CRITICAL" | "URGENT" | "NORMAL";
 
-export type BloodRequestStatus = "PENDING" | "MATCHING" | "FULFILLED" | "CLOSED";
+export type BloodRequestStatus = "PENDING" | "FULFILLED" | "CLOSED";
 
 export interface DonorSignup {
   name: string;
@@ -50,6 +50,7 @@ export interface RequesterProfile {
   public_id: string;
   name: string;
   address: string;
+  phone_verified: boolean;
 }
 
 export interface BloodRequestCreate {
@@ -94,7 +95,7 @@ export interface Notification {
   created_at: string;
 }
 
-export type DonorRequestStatus = "PENDING" | "ACCEPTED" | "REJECTED";
+export type DonorRequestStatus = "PENDING" | "ACCEPTED" | "REJECTED" | "COMPLETED";
 
 export interface DonorRequest {
   id: number;

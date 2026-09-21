@@ -4,6 +4,7 @@ import { useEffect, useState, useRef } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { Drop, List, X, Bell, UserCircle } from "@phosphor-icons/react";
 import { getToken } from "@/lib/auth-client";
+import { api } from "@/lib/api";
 import type { Notification } from "@/types";
 
 const navLinks = [
@@ -20,20 +21,15 @@ export function RequesterNavbar() {
   const [unreadCount, setUnreadCount] = useState(0);
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [showNotifications, setShowNotifications] = useState(false);
-  const dropdownRef = useRef<HTMLDivElement>(null);
+  const dropdownDesktopRef = useRef<HTMLDivElement>(null);
+  const dropdownMobileRef = useRef<HTMLDivElement>(null);
 
   const requester = user && "address" in user && !("blood_group" in user) ? user : null;
 
   const fetchUnreadCount = () => {
     const token = getToken("requester");
     if (!token) return;
-    fetch("/api/v1/requesters/me/notifications/unread-count", {
-      headers: { Authorization: `Bearer ${token}` },
-    })
-      .then((r) => {
-        if (!r.ok) throw new Error();
-        return r.json();
-      })
+    api.get<{ count: number }>("/requesters/me/notifications/unread-count", token)
       .then((data) => setUnreadCount(data.count ?? 0))
       .catch(() => {});
   };
@@ -41,13 +37,7 @@ export function RequesterNavbar() {
   const fetchNotifications = () => {
     const token = getToken("requester");
     if (!token) return;
-    fetch("/api/v1/requesters/me/notifications", {
-      headers: { Authorization: `Bearer ${token}` },
-    })
-      .then((r) => {
-        if (!r.ok) throw new Error();
-        return r.json();
-      })
+    api.get<Notification[]>("/requesters/me/notifications", token)
       .then((data) => setNotifications(data))
       .catch(() => {});
   };
@@ -58,7 +48,10 @@ export function RequesterNavbar() {
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
-      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      const insideDesktop = dropdownDesktopRef.current?.contains(target);
+      const insideMobile = dropdownMobileRef.current?.contains(target);
+      if (!insideDesktop && !insideMobile) {
         setShowNotifications(false);
       }
     };
@@ -77,10 +70,7 @@ export function RequesterNavbar() {
     const token = getToken("requester");
     if (!token) return;
     try {
-      await fetch(`/api/v1/requesters/me/notifications/${id}/read`, {
-        method: "PATCH",
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      await api.patch(`/requesters/me/notifications/${id}/read`, {}, token);
       setNotifications((prev) =>
         prev.map((n) => (n.id === id ? { ...n, is_read: true } : n))
       );
@@ -92,10 +82,7 @@ export function RequesterNavbar() {
     const token = getToken("requester");
     if (!token) return;
     try {
-      await fetch("/api/v1/requesters/me/notifications/read-all", {
-        method: "POST",
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      await api.post("/requesters/me/notifications/read-all", {}, token);
       setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
       setUnreadCount(0);
     } catch {}
@@ -140,7 +127,7 @@ export function RequesterNavbar() {
                 to={link.href}
                 className={`rounded-full px-4 py-2 text-sm font-medium transition-colors ${
                   isActive
-                    ? "bg-bone-50/10 text-bone-50"
+                    ? "border-b-2 border-blood-500 bg-bone-50/15 text-bone-50"
                     : "text-bone-200 hover:bg-bone-50/10 hover:text-bone-50"
                 }`}
               >
@@ -152,7 +139,7 @@ export function RequesterNavbar() {
 
         {/* Right: Desktop icons */}
         <div className="hidden items-center gap-3 md:flex">
-          <div className="relative" ref={dropdownRef}>
+          <div className="relative" ref={dropdownDesktopRef}>
             <button
               type="button"
               onClick={handleBellClick}
@@ -196,7 +183,10 @@ export function RequesterNavbar() {
                       notifications.slice(0, 10).map((n) => (
                         <div
                           key={n.id}
+                          role="button"
+                          tabIndex={0}
                           onClick={() => !n.is_read && markAsRead(n.id)}
+                          onKeyDown={(e) => { if ((e.key === "Enter" || e.key === " ") && !n.is_read) markAsRead(n.id); }}
                           className={`cursor-pointer border-b border-ink-900/5 px-4 py-3 transition-colors hover:bg-ink-900/5 ${
                             !n.is_read ? "bg-blood-50/50" : ""
                           }`}
@@ -226,7 +216,7 @@ export function RequesterNavbar() {
 
         {/* Right: Mobile icons (notification + profile) */}
         <div className="flex items-center gap-1 md:hidden">
-          <div className="relative" ref={dropdownRef}>
+          <div className="relative" ref={dropdownMobileRef}>
             <button
               type="button"
               onClick={handleBellClick}
@@ -268,7 +258,10 @@ export function RequesterNavbar() {
                       notifications.slice(0, 10).map((n) => (
                         <div
                           key={n.id}
+                          role="button"
+                          tabIndex={0}
                           onClick={() => !n.is_read && markAsRead(n.id)}
+                          onKeyDown={(e) => { if ((e.key === "Enter" || e.key === " ") && !n.is_read) markAsRead(n.id); }}
                           className={`cursor-pointer border-b border-ink-900/5 px-4 py-3 transition-colors hover:bg-ink-900/5 ${
                             !n.is_read ? "bg-blood-50/50" : ""
                           }`}
@@ -317,7 +310,7 @@ export function RequesterNavbar() {
                     onClick={() => setOpen(false)}
                     className={`rounded-xl px-3 py-3 text-base font-medium ${
                       isActive
-                        ? "bg-bone-50/10 text-bone-50"
+                        ? "border-b-2 border-blood-500 bg-bone-50/15 text-bone-50"
                         : "text-bone-200 hover:bg-bone-50/10"
                     }`}
                   >

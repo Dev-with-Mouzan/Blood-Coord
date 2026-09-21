@@ -17,13 +17,16 @@ def get_requester_by_public_id(db: Session, public_id: str | uuid.UUID) -> Reque
         requester = db.query(Requester).filter(Requester.public_id == str_val).first()
         if requester is not None:
             return requester
-    except Exception:
-        pass
+    except Exception as e:
+        import logging
+        logging.warning(f"Requester lookup error: {e}")
 
     try:
         uuid_val = uuid.UUID(str_val) if not isinstance(public_id, uuid.UUID) else public_id
         return db.query(Requester).filter(Requester.public_id == uuid_val).first()
-    except Exception:
+    except Exception as e:
+        import logging
+        logging.warning(f"Requester UUID lookup error: {e}")
         return None
 
 

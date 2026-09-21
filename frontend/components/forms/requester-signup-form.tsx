@@ -26,8 +26,9 @@ export function RequesterSignupForm() {
     };
 
     try {
-      await authApi.signupRequester(payload);
-      navigate("/login?role=requester&created=1");
+      const result = await authApi.signupRequester(payload);
+      sessionStorage.setItem("bc_signup_password", payload.password);
+      navigate(`/verify-phone?role=requester&phone=${encodeURIComponent(payload.phone_number)}&code=${result.verify_code}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong.");
     } finally {
@@ -69,6 +70,7 @@ export function RequesterSignupForm() {
 
       <Field label="Password" htmlFor="password">
         <PasswordInput
+          id="password"
           name="password"
           type="password"
           required

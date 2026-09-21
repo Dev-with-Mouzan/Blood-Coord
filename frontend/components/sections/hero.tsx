@@ -34,8 +34,10 @@ export function Hero() {
     >
       <div className="absolute inset-0" aria-hidden="true">
         <img
-          src="https://images.unsplash.com/photo-1615461066841-6116e61058f4?auto=format&fit=crop&w=1920&q=80"
+          src="https://images.unsplash.com/photo-1615461066841-6116e61058f4?auto=format&fit=crop&w=1200&q=75"
           alt=""
+          decoding="async"
+          referrerPolicy="no-referrer"
           className="absolute inset-0 h-full w-full object-cover opacity-15"
         />
         <div className="absolute inset-0 bg-gradient-to-b from-ink-950/70 via-ink-950/45 to-ink-950" />
@@ -51,7 +53,7 @@ export function Hero() {
       >
         <motion.span
           variants={reduce ? undefined : fadeUp}
-          className="inline-flex items-center gap-2.5 rounded-full border border-bone-50/15 bg-bone-50/10 px-4 py-1.5 text-xs font-semibold uppercase tracking-[0.18em] text-bone-100 backdrop-blur-md"
+          className="inline-flex items-center gap-2.5 rounded-full border border-bone-50/15 bg-bone-50/10 px-4 py-1.5 text-xs font-semibold tracking-wide text-bone-200 backdrop-blur-md"
         >
           <span className="size-1.5 rounded-full bg-blood-400" aria-hidden="true" />
           Real-time donor matching
@@ -67,7 +69,7 @@ export function Hero() {
 
         <motion.p
           variants={reduce ? undefined : fadeUp}
-          className="mt-6 max-w-[54ch] text-pretty text-lg leading-relaxed text-bone-200/90"
+          className="mt-6 max-w-[54ch] text-pretty text-lg leading-relaxed text-bone-200/80"
         >
           Connects verified donors with people who need them — matched by blood
           group, eligibility, and location. Fast.

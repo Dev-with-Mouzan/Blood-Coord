@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
 import { X } from "@phosphor-icons/react";
 import { requestsApi } from "@/lib/requests";
 import { DonorSelectionModal } from "@/components/ui/donor-selection-modal";
@@ -17,6 +17,36 @@ export function CreateRequestModal({ onClose, onCreated }: CreateRequestModalPro
   const [message, setMessage] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const [showDonorModal, setShowDonorModal] = useState(false);
   const [createdRequestId, setCreatedRequestId] = useState<string | null>(null);
+  const modalRef = useRef<HTMLDivElement>(null);
+  const firstFocusableRef = useRef<HTMLButtonElement>(null);
+  const lastFocusableRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        onClose();
+        return;
+      }
+      if (e.key === "Tab" && modalRef.current) {
+        const focusables = modalRef.current.querySelectorAll<HTMLElement>(
+          'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
+        );
+        if (focusables.length === 0) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    }
+    document.addEventListener("keydown", handleKeyDown);
+    firstFocusableRef.current?.focus();
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [onClose]);
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -58,16 +88,17 @@ export function CreateRequestModal({ onClose, onCreated }: CreateRequestModalPro
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink-950/50 backdrop-blur-sm p-4">
-      <div className="relative w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-3xl border border-ink-900/10 bg-bone-50 shadow-2xl">
+      <div ref={modalRef} role="dialog" aria-modal="true" className="relative w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-3xl border border-ink-900/10 bg-bone-50 shadow-2xl">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-ink-900/10 px-6 py-4">
           <h2 className="font-display text-lg font-semibold text-ink-950">
             Create a Blood Request
           </h2>
           <button
+            ref={firstFocusableRef}
             type="button"
             onClick={onClose}
-            className="rounded-full p-2 text-ink-400 hover:bg-ink-900/5 hover:text-ink-600"
+            aria-label="Close"
           >
             <X size={20} />
           </button>
@@ -179,6 +210,7 @@ export function CreateRequestModal({ onClose, onCreated }: CreateRequestModalPro
 
           <div className="flex items-center gap-3 pt-2">
             <button
+              ref={lastFocusableRef}
               type="button"
               onClick={onClose}
               className="rounded-full px-5 py-2.5 text-sm font-semibold text-ink-600 hover:bg-ink-900/5"

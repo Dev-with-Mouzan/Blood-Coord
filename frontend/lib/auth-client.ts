@@ -1,15 +1,14 @@
 // auth helpers — browser only, must not be imported in server modules
+// Tokens are now stored as httpOnly cookies (set by the backend).
+// This module only manages the role and provides API helper functions.
 
 import type {
   DonorProfile,
   DonorSignup,
   RequesterProfile,
   RequesterSignup,
-  TokenResponse,
 } from "@/types";
 
-const DONOR_TOKEN_KEY = "bc_donor_token";
-const REQUESTER_TOKEN_KEY = "bc_requester_token";
 const ROLE_KEY = "bc_role";
 
 type Role = "donor" | "requester";
@@ -18,95 +17,144 @@ function isBrowser(): boolean {
   return typeof window !== "undefined";
 }
 
-export function getToken(role: Role = "donor"): string | null {
-  if (!isBrowser()) return null;
-  const key = role === "donor" ? DONOR_TOKEN_KEY : REQUESTER_TOKEN_KEY;
-  return window.localStorage.getItem(key);
-}
-
-export function setToken(role: Role, token: string): void {
-  if (!isBrowser()) return;
-  const key = role === "donor" ? DONOR_TOKEN_KEY : REQUESTER_TOKEN_KEY;
-  window.localStorage.setItem(key, token);
-  window.localStorage.setItem(ROLE_KEY, role);
-}
-
-export function clearTokens(): void {
-  if (!isBrowser()) return;
-  window.localStorage.removeItem(DONOR_TOKEN_KEY);
-  window.localStorage.removeItem(REQUESTER_TOKEN_KEY);
-  window.localStorage.removeItem(ROLE_KEY);
-}
-
 export function getRole(): Role | null {
   if (!isBrowser()) return null;
   return (window.localStorage.getItem(ROLE_KEY) as Role) || null;
 }
 
-export function isAuthenticated(role: Role = "donor"): boolean {
-  return Boolean(getToken(role));
+function setRole(role: Role): void {
+  if (!isBrowser()) return;
+  window.localStorage.setItem(ROLE_KEY, role);
+}
+
+function clearRole(): void {
+  if (!isBrowser()) return;
+  window.localStorage.removeItem(ROLE_KEY);
+}
+
+// Keep getToken/setToken/clearTokens for backward compatibility during migration
+// These will be phased out as all API calls move to cookie-based auth
+export function getToken(_role: Role = "donor"): string | null {
+  // Tokens are now in httpOnly cookies — cannot be read from JS.
+  // Return null so callers know to rely on cookies.
+  return null;
+}
+
+export function setToken(role: Role, _token: string): void {
+  setRole(role);
+}
+
+export function clearTokens(): void {
+  clearRole();
+}
+
+function getCsrfToken(): string {
+  const match = document.cookie.match(/csrf_token=([^;]+)/);
+  return match ? match[1] : "";
+}
+
+async function fetchWithCsrf(url: string, options: RequestInit = {}): Promise<Response> {
+  const headers = new Headers(options.headers);
+  if (options.method && !["GET", "HEAD", "OPTIONS", "TRACE"].includes(options.method.toUpperCase())) {
+    headers.set("X-CSRF-Token", getCsrfToken());
+  }
+  return window.fetch(url, { ...options, headers, credentials: "include" });
 }
 
 export const authApi = {
-  async signupDonor(data: DonorSignup): Promise<DonorProfile> {
-    return window.fetch("/api/v1/auth/signup", {
+  async signupDonor(data: DonorSignup): Promise<{ donor: DonorProfile; message: string; verify_code: string }> {
+    return fetchWithCsrf("/api/v1/auth/signup", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(data),
-      credentials: "include",
-    }).then(asJson<DonorProfile>);
+    }).then(asJson<{ donor: DonorProfile; message: string; verify_code: string }>);
   },
 
-  async loginDonor(phoneNumber: string, password: string): Promise<string> {
+  async loginDonor(phoneNumber: string, password: string): Promise<void> {
     const body = new URLSearchParams();
     body.append("username", phoneNumber);
     body.append("password", password);
-    const token = await windowFetchAuth<TokenResponse>("/api/v1/auth/login", body);
-    return token.access_token;
+    const res = await fetchWithCsrf("/api/v1/auth/login", {
+      method: "POST",
+      body,
+    });
+    if (!res.ok) {
+      const err = await res.json() as { detail?: string };
+      throw new Error(err.detail || "Login failed");
+    }
+    setRole("donor");
   },
 
-  async getDonorMe(token?: string | null): Promise<DonorProfile> {
-    return windowFetchAuth<DonorProfile>("/api/v1/donors/me", undefined, token ?? getToken("donor"), "GET");
+  async logoutDonor(): Promise<void> {
+    await fetchWithCsrf("/api/v1/auth/logout", { method: "POST" });
+    clearRole();
   },
 
-  async signupRequester(data: RequesterSignup): Promise<RequesterProfile> {
-    return window.fetch("/api/v1/requester-auth/signup", {
+  async refreshDonor(): Promise<void> {
+    const res = await fetchWithCsrf("/api/v1/auth/refresh", { method: "POST" });
+    if (!res.ok) {
+      throw new Error("Refresh failed");
+    }
+  },
+
+  async getDonorMe(): Promise<DonorProfile> {
+    return fetchAuth<DonorProfile>("/api/v1/donors/me");
+  },
+
+  async signupRequester(data: RequesterSignup): Promise<{ requester: RequesterProfile; message: string; verify_code: string }> {
+    return fetchWithCsrf("/api/v1/requester-auth/signup", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(data),
-      credentials: "include",
-    }).then(asJson<RequesterProfile>);
+    }).then(asJson<{ requester: RequesterProfile; message: string; verify_code: string }>);
   },
 
-  async loginRequester(phoneNumber: string, password: string): Promise<string> {
+  async loginRequester(phoneNumber: string, password: string): Promise<void> {
     const body = new URLSearchParams();
     body.append("username", phoneNumber);
     body.append("password", password);
-    const token = await windowFetchAuth<TokenResponse>("/api/v1/requester-auth/login", body);
-    return token.access_token;
+    const res = await fetchWithCsrf("/api/v1/requester-auth/login", {
+      method: "POST",
+      body,
+    });
+    if (!res.ok) {
+      const err = await res.json() as { detail?: string };
+      throw new Error(err.detail || "Login failed");
+    }
+    setRole("requester");
   },
 
-  async getRequesterMe(token?: string | null): Promise<RequesterProfile> {
-    return windowFetchAuth<RequesterProfile>("/api/v1/requesters/me", undefined, token ?? getToken("requester"), "GET");
+  async logoutRequester(): Promise<void> {
+    await fetchWithCsrf("/api/v1/requester-auth/logout", { method: "POST" });
+    clearRole();
+  },
+
+  async refreshRequester(): Promise<void> {
+    const res = await fetchWithCsrf("/api/v1/requester-auth/refresh", { method: "POST" });
+    if (!res.ok) {
+      throw new Error("Refresh failed");
+    }
+  },
+
+  async getRequesterMe(): Promise<RequesterProfile> {
+    return fetchAuth<RequesterProfile>("/api/v1/requesters/me");
   },
 
   async forgotPasswordDonor(phoneNumber: string): Promise<string> {
-    const res = await window.fetch("/api/v1/auth/forgot-password", {
+    const res = await fetchWithCsrf("/api/v1/auth/forgot-password", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ phone_number: phoneNumber }),
-      credentials: "include",
     });
     const data = await res.json() as { message: string };
     return data.message;
   },
 
   async verifyResetCodeDonor(phoneNumber: string, code: string): Promise<string> {
-    const res = await window.fetch("/api/v1/auth/verify-reset-code", {
+    const res = await fetchWithCsrf("/api/v1/auth/verify-reset-code", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ phone_number: phoneNumber, code }),
-      credentials: "include",
     });
     if (!res.ok) {
       const err = await res.json() as { detail?: string };
@@ -117,11 +165,10 @@ export const authApi = {
   },
 
   async resetPasswordDonor(phoneNumber: string, code: string, newPassword: string): Promise<string> {
-    const res = await window.fetch("/api/v1/auth/reset-password", {
+    const res = await fetchWithCsrf("/api/v1/auth/reset-password", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ phone_number: phoneNumber, code, new_password: newPassword }),
-      credentials: "include",
     });
     if (!res.ok) {
       const err = await res.json() as { detail?: string };
@@ -132,22 +179,20 @@ export const authApi = {
   },
 
   async forgotPasswordRequester(phoneNumber: string): Promise<string> {
-    const res = await window.fetch("/api/v1/requester-auth/forgot-password", {
+    const res = await fetchWithCsrf("/api/v1/requester-auth/forgot-password", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ phone_number: phoneNumber }),
-      credentials: "include",
     });
     const data = await res.json() as { message: string };
     return data.message;
   },
 
   async verifyResetCodeRequester(phoneNumber: string, code: string): Promise<string> {
-    const res = await window.fetch("/api/v1/requester-auth/verify-reset-code", {
+    const res = await fetchWithCsrf("/api/v1/requester-auth/verify-reset-code", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ phone_number: phoneNumber, code }),
-      credentials: "include",
     });
     if (!res.ok) {
       const err = await res.json() as { detail?: string };
@@ -158,11 +203,10 @@ export const authApi = {
   },
 
   async resetPasswordRequester(phoneNumber: string, code: string, newPassword: string): Promise<string> {
-    const res = await window.fetch("/api/v1/requester-auth/reset-password", {
+    const res = await fetchWithCsrf("/api/v1/requester-auth/reset-password", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ phone_number: phoneNumber, code, new_password: newPassword }),
-      credentials: "include",
     });
     if (!res.ok) {
       const err = await res.json() as { detail?: string };
@@ -180,39 +224,10 @@ function asJson<T>(res: Response): Promise<T> {
   return res.json() as Promise<T>;
 }
 
-async function windowFetchAuth<T>(
-  path: string,
-  body: URLSearchParams | undefined,
-  token?: string | null,
-  method: "POST" | "GET" = "POST"
-): Promise<T> {
-  const headers: Record<string, string> = { Accept: "application/json" };
-  let fetchBody: BodyInit | undefined;
-  let contentType: string | undefined;
-
-  if (body !== undefined) {
-    fetchBody = body;
-    contentType = "application/x-www-form-urlencoded";
-  }
-
-  if (token) {
-    headers["Authorization"] = `Bearer ${token}`;
-  }
-  if (contentType) {
-    headers["Content-Type"] = contentType;
-  }
-
-  const res = await window.fetch(path, {
-    method,
-    headers,
-    body: fetchBody,
-    credentials: "include",
-  });
-
+async function fetchAuth<T>(path: string): Promise<T> {
+  const res = await fetchWithCsrf(path, { method: "GET" });
   if (!res.ok) {
     throw new Error(`Request failed with status ${res.status}`);
   }
-
   return res.json() as Promise<T>;
 }
-

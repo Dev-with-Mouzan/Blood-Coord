@@ -49,5 +49,12 @@ class DonorOut(BaseModel):
     last_donation_date: Optional[date] = None
     eligible_status: bool
     available_to_donate: bool
+    phone_verified: bool
     # NOTE: phone_number is deliberately excluded from DonorOut —
     # never expose it through general read endpoints.
+
+
+class SignupResponse(BaseModel):
+    donor: DonorOut
+    message: str
+    verify_code: str

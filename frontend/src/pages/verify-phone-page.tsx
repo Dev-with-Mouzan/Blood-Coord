@@ -1,0 +1,103 @@
+import { useState } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { useAuth } from "../../components/auth/auth-context";
+import { authApi } from "../../lib/auth-client";
+
+export default function VerifyPhonePage() {
+  const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
+  const { login } = useAuth();
+
+  const role = (searchParams.get("role") as "donor" | "requester") || "donor";
+  const phone = searchParams.get("phone") || "";
+  const initialCode = searchParams.get("code") || "";
+  const [code, setCode] = useState(initialCode);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError("");
+    setLoading(true);
+
+    try {
+      // Verify phone
+      const verifyPath =
+        role === "donor"
+          ? "/api/v1/auth/verify-phone"
+          : "/api/v1/requester-auth/verify-phone";
+
+      const res = await fetch(verifyPath, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phone_number: phone, code }),
+        credentials: "include",
+      });
+
+      if (!res.ok) {
+        const data = (await res.json()) as { detail?: string };
+        throw new Error(data?.detail || "Verification failed");
+      }
+
+      // Auto-login using stored password
+      const password = sessionStorage.getItem("bc_signup_password") || "";
+      sessionStorage.removeItem("bc_signup_password");
+
+      if (role === "donor") {
+        await authApi.loginDonor(phone, password);
+      } else {
+        await authApi.loginRequester(phone, password);
+      }
+
+      login(role);
+      navigate(role === "donor" ? "/dashboard/donor" : "/dashboard/requester");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Verification failed");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-bone-50 flex items-center justify-center p-4">
+      <div className="w-full max-w-md bg-white rounded-2xl shadow-ink-100/50 p-8">
+        <h1 className="text-2xl font-bold text-ink-900 mb-2">Verify Phone Number</h1>
+        <p className="text-ink-500 mb-6">
+          Enter the 6-digit verification code for {phone}
+        </p>
+
+        {initialCode && (
+          <div className="bg-bone-100 border border-blood-200 rounded-xl p-4 mb-6 text-center">
+            <p className="text-sm text-ink-500 mb-1">Your verification code:</p>
+            <p className="text-3xl font-mono font-bold tracking-[0.3em] text-blood-600">{initialCode}</p>
+          </div>
+        )}
+
+        {error && (
+          <div className="bg-red-50 text-red-700 p-3 rounded-lg mb-4 text-sm">
+            {error}
+          </div>
+        )}
+
+        <form onSubmit={handleSubmit}>
+          <input
+            type="text"
+            value={code}
+            onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+            placeholder="000000"
+            className="w-full text-center text-3xl tracking-[0.5em] font-mono border-2 border-ink-200 rounded-xl p-4 mb-4 focus:border-blood-500 focus:outline-none"
+            maxLength={6}
+            autoFocus
+          />
+          <button
+            type="submit"
+            disabled={loading || code.length !== 6}
+            className="w-full bg-blood-600 text-white rounded-xl py-3 font-semibold hover:bg-blood-700 transition disabled:opacity-50"
+          >
+            {loading ? "Verifying..." : "Verify & Continue"}
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+}

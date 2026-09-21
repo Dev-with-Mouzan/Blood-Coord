@@ -62,10 +62,29 @@ def get_connections_for_requester(db: Session, requester_id: int) -> list[DonorR
 
 
 def get_donor_request_by_public_id(db: Session, public_id: str) -> DonorRequest | None:
-    return db.query(DonorRequest).filter(DonorRequest.public_id == public_id).first()
+    str_val = str(public_id)
+    try:
+        result = db.query(DonorRequest).filter(DonorRequest.public_id == str_val).first()
+        if result is not None:
+            return result
+    except Exception:
+        pass
+
+    try:
+        import uuid as _uuid
+        uuid_val = _uuid.UUID(str_val)
+        return db.query(DonorRequest).filter(DonorRequest.public_id == uuid_val).first()
+    except Exception:
+        return None
+
+
+VALID_STATUSES = {"PENDING", "ACCEPTED", "REJECTED", "COMPLETED"}
 
 
 def update_donor_request_status(db: Session, donor_request: DonorRequest, status: str) -> DonorRequest:
+    if status not in VALID_STATUSES:
+        raise ValueError(f"Invalid status: {status}")
+    donor_request = db.query(DonorRequest).filter(DonorRequest.id == donor_request.id).with_for_update().first()
     donor_request.status = status
     db.commit()
     db.refresh(donor_request)

@@ -1,11 +1,5 @@
 import { api } from "@/lib/api";
-import { getToken } from "@/lib/auth-client";
 import type { BloodRequest, BloodRequestCreate, DonorRequest } from "@/types";
-
-async function findToken(): Promise<string | null> {
-  const role = typeof window !== "undefined" ? window.localStorage.getItem("bc_role") : null;
-  return getToken(role === "requester" ? "requester" : "donor");
-}
 
 export interface DonorInfo {
   public_id: string;
@@ -23,51 +17,52 @@ export interface AvailableDonorsResponse {
 }
 
 export const requestsApi = {
-  async create(data: BloodRequestCreate): Promise<BloodRequest> {
-    return api.post<BloodRequest>("/requests", data, await findToken());
+  async create(data: BloodRequestCreate, signal?: AbortSignal): Promise<BloodRequest> {
+    return api.post<BloodRequest>("/requests", data, undefined, signal);
   },
 
-  async listMine(): Promise<BloodRequest[]> {
-    return api.get<BloodRequest[]>("/requests/me", await findToken());
+  async listMine(signal?: AbortSignal): Promise<BloodRequest[]> {
+    return api.get<BloodRequest[]>("/requests/me", undefined, signal);
   },
 
-  async getAvailableDonors(requestPublicId: string): Promise<AvailableDonorsResponse> {
-    return api.get<AvailableDonorsResponse>(`/requests/${requestPublicId}/available-donors`, await findToken());
+  async getAvailableDonors(requestPublicId: string, signal?: AbortSignal): Promise<AvailableDonorsResponse> {
+    return api.get<AvailableDonorsResponse>(`/requests/${requestPublicId}/available-donors`, undefined, signal);
   },
 
-  async notifyDonors(requestPublicId: string, donorPublicIds: string[]): Promise<{ notified: number }> {
+  async notifyDonors(requestPublicId: string, donorPublicIds: string[], signal?: AbortSignal): Promise<{ notified: number }> {
     return api.post<{ notified: number }>(
       `/requests/${requestPublicId}/notify-donors`,
       { donor_public_ids: donorPublicIds },
-      await findToken()
+      undefined,
+      signal
     );
   },
 
-  async sendRequest(bloodRequestPublicId: string, donorPublicId: string): Promise<DonorRequest> {
+  async sendRequest(bloodRequestPublicId: string, donorPublicId: string, signal?: AbortSignal): Promise<DonorRequest> {
     const params = new URLSearchParams({
       blood_request_public_id: bloodRequestPublicId,
       donor_public_id: donorPublicId,
     });
-    return api.post<DonorRequest>(`/donor-requests?${params.toString()}`, {}, await findToken());
+    return api.post<DonorRequest>(`/donor-requests?${params.toString()}`, {}, undefined, signal);
   },
 
-  async listIncoming(): Promise<DonorRequest[]> {
-    return api.get<DonorRequest[]>("/donor-requests/incoming", await findToken());
+  async listIncoming(signal?: AbortSignal): Promise<DonorRequest[]> {
+    return api.get<DonorRequest[]>("/donor-requests/incoming", undefined, signal);
   },
 
-  async listAccepted(): Promise<DonorRequest[]> {
-    return api.get<DonorRequest[]>("/donor-requests/accepted", await findToken());
+  async listAccepted(signal?: AbortSignal): Promise<DonorRequest[]> {
+    return api.get<DonorRequest[]>("/donor-requests/accepted", undefined, signal);
   },
 
-  async listConnections(): Promise<DonorRequest[]> {
-    return api.get<DonorRequest[]>("/donor-requests/connections", await findToken());
+  async listConnections(signal?: AbortSignal): Promise<DonorRequest[]> {
+    return api.get<DonorRequest[]>("/donor-requests/connections", undefined, signal);
   },
 
-  async acceptRequest(donorRequestPublicId: string): Promise<DonorRequest> {
-    return api.patch<DonorRequest>(`/donor-requests/${donorRequestPublicId}/accept`, {}, await findToken());
+  async acceptRequest(donorRequestPublicId: string, signal?: AbortSignal): Promise<DonorRequest> {
+    return api.patch<DonorRequest>(`/donor-requests/${donorRequestPublicId}/accept`, {}, undefined, signal);
   },
 
-  async rejectRequest(donorRequestPublicId: string): Promise<DonorRequest> {
-    return api.patch<DonorRequest>(`/donor-requests/${donorRequestPublicId}/reject`, {}, await findToken());
+  async rejectRequest(donorRequestPublicId: string, signal?: AbortSignal): Promise<DonorRequest> {
+    return api.patch<DonorRequest>(`/donor-requests/${donorRequestPublicId}/reject`, {}, undefined, signal);
   },
 };

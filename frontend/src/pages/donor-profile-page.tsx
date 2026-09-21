@@ -1,10 +1,12 @@
 import { useAuth } from "@/components/auth/auth-context";
 import { AuthGate } from "@/components/auth/auth-gate";
 import { DonorNavbar } from "@/components/ui/donor-navbar";
+import { ConfirmModal } from "@/components/ui/confirm-modal";
 import { useEffect, useState, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { User, MapPin, Shield, SignOut, Pencil, Check, X, Drop, Heart, Calendar } from "@phosphor-icons/react";
 import { getToken } from "@/lib/auth-client";
+import { api } from "@/lib/api";
 import type { DonorProfile } from "@/types";
 
 export default function DonorProfilePage() {
@@ -13,9 +15,16 @@ export default function DonorProfilePage() {
   const donor = user && "blood_group" in user ? (user as DonorProfile) : null;
   const savedTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  useEffect(() => {
+    return () => {
+      if (savedTimeoutRef.current) clearTimeout(savedTimeoutRef.current);
+    };
+  }, []);
+
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [showLogout, setShowLogout] = useState(false);
   const [formData, setFormData] = useState({
     name: donor?.name || "",
     age: donor?.age || 0,
@@ -56,14 +65,7 @@ export default function DonorProfilePage() {
     const token = getToken("donor");
     if (token) {
       try {
-        const res = await fetch("/api/v1/donors/me", {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-          body: JSON.stringify({ available_to_donate: newValue }),
-        });
-        if (!res.ok) {
-          setFormData((prev) => ({ ...prev, available_to_donate: !newValue }));
-        }
+        await api.patch("/donors/me", { available_to_donate: newValue }, token);
         await refresh();
       } catch {
         setFormData((prev) => ({ ...prev, available_to_donate: !newValue }));
@@ -77,18 +79,12 @@ export default function DonorProfilePage() {
     const token = getToken("donor");
     if (token) {
       try {
-        const res = await fetch("/api/v1/donors/me", {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-          body: JSON.stringify(formData),
-        });
-        if (res.ok) {
-          await refresh();
-          setSaved(true);
-          setEditing(false);
-          if (savedTimeoutRef.current) clearTimeout(savedTimeoutRef.current);
-          savedTimeoutRef.current = setTimeout(() => setSaved(false), 3000);
-        }
+        await api.patch("/donors/me", formData, token);
+        await refresh();
+        setSaved(true);
+        setEditing(false);
+        if (savedTimeoutRef.current) clearTimeout(savedTimeoutRef.current);
+        savedTimeoutRef.current = setTimeout(() => setSaved(false), 3000);
       } catch {
         // error handled silently
       }
@@ -232,6 +228,8 @@ export default function DonorProfilePage() {
                             <input
                               type="number"
                               name="age"
+                              min={18}
+                              max={65}
                               value={formData.age}
                               onChange={handleChange}
                               className="mt-1.5 w-full rounded-xl border border-ink-900/10 bg-bone-100 px-4 py-3 text-sm font-medium text-ink-900 outline-none focus:border-blood-500 focus:ring-1 focus:ring-blood-500"
@@ -296,6 +294,8 @@ export default function DonorProfilePage() {
                             <input
                               type="number"
                               name="weight"
+                              min={30}
+                              max={300}
                               value={formData.weight}
                               onChange={handleChange}
                               className="mt-1.5 w-full rounded-xl border border-ink-900/10 bg-bone-100 px-4 py-3 text-sm font-medium text-ink-900 outline-none focus:border-blood-500 focus:ring-1 focus:ring-blood-500"
@@ -336,6 +336,7 @@ export default function DonorProfilePage() {
                           type="button"
                           role="switch"
                           aria-checked={formData.available_to_donate}
+                          aria-label="Available to donate"
                           onClick={handleToggleAvailable}
                           className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-all ${
                             formData.available_to_donate
@@ -393,10 +394,7 @@ export default function DonorProfilePage() {
                     <div className="mt-8 border-t border-ink-900/10 pt-6">
                       <button
                         type="button"
-                        onClick={() => {
-                          logout();
-                          navigate("/");
-                        }}
+                        onClick={() => setShowLogout(true)}
                         className="flex w-full items-center justify-center gap-2 rounded-full border border-ink-900/20 px-6 py-3 text-sm font-semibold text-ink-600 transition-all hover:border-red-500/30 hover:bg-red-50 hover:text-red-600"
                       >
                         <SignOut size={18} weight="bold" />
@@ -410,6 +408,20 @@ export default function DonorProfilePage() {
           )}
         </main>
       </div>
+
+      <ConfirmModal
+        open={showLogout}
+        title="Sign out"
+        message="Are you sure you want to sign out?"
+        confirmLabel="Sign out"
+        cancelLabel="Cancel"
+        danger
+        onConfirm={() => {
+          logout();
+          navigate("/");
+        }}
+        onCancel={() => setShowLogout(false)}
+      />
     </AuthGate>
   );
 }

@@ -1,6 +1,7 @@
 import { useAuth } from "@/components/auth/auth-context";
 import { AuthGate } from "@/components/auth/auth-gate";
 import { RequesterNavbar } from "@/components/ui/requester-navbar";
+import { ConfirmModal } from "@/components/ui/confirm-modal";
 import { useNavigate } from "react-router-dom";
 import { useState, useEffect, useRef } from "react";
 import { User, MapPin, Shield, SignOut, Pencil, Check, X } from "@phosphor-icons/react";
@@ -14,9 +15,16 @@ export default function RequesterProfilePage() {
   const requester = user && "address" in user && !("blood_group" in user) ? (user as RequesterProfile) : null;
   const savedTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  useEffect(() => {
+    return () => {
+      if (savedTimeoutRef.current) clearTimeout(savedTimeoutRef.current);
+    };
+  }, []);
+
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [showLogout, setShowLogout] = useState(false);
   const [formData, setFormData] = useState({
     name: requester?.name || "",
     address: requester?.address || "",
@@ -235,10 +243,7 @@ export default function RequesterProfilePage() {
                     <div className="mt-8 border-t border-ink-900/10 pt-6">
                       <button
                         type="button"
-                        onClick={() => {
-                          logout();
-                          navigate("/");
-                        }}
+                        onClick={() => setShowLogout(true)}
                         className="flex w-full items-center justify-center gap-2 rounded-full border border-ink-900/20 px-6 py-3 text-sm font-semibold text-ink-600 transition-all hover:border-red-500/30 hover:bg-red-50 hover:text-red-600"
                       >
                         <SignOut size={18} weight="bold" />
@@ -252,6 +257,20 @@ export default function RequesterProfilePage() {
           )}
         </main>
       </div>
+
+      <ConfirmModal
+        open={showLogout}
+        title="Sign out"
+        message="Are you sure you want to sign out?"
+        confirmLabel="Sign out"
+        cancelLabel="Cancel"
+        danger
+        onConfirm={() => {
+          logout();
+          navigate("/");
+        }}
+        onCancel={() => setShowLogout(false)}
+      />
     </AuthGate>
   );
 }

@@ -1,13 +1,21 @@
-# JWT auth, password hashing
+# JWT auth, password hashing, token blacklist
 
+from collections import OrderedDict
 from datetime import datetime, timedelta, timezone
 
-from jose import jwt
+import jwt
 from passlib.context import CryptContext
 
 from app.core.config import settings
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+
+# LRU token blacklist — evicts oldest entries when at capacity.
+# NOTE: In-memory only. Blacklisted tokens become valid again after a server
+# restart (until they naturally expire). Use Redis-backed blacklist for
+# production multi-worker deployments.
+_token_blacklist: OrderedDict[str, None] = OrderedDict()
+_BLACKLIST_MAX_SIZE = 10_000
 
 
 def hash_password(password: str) -> str:
@@ -23,12 +31,48 @@ def create_access_token(data: dict, expires_minutes: int | None = None) -> str:
     expire = datetime.now(timezone.utc) + timedelta(
         minutes=expires_minutes or settings.ACCESS_TOKEN_EXPIRE_MINUTES
     )
-    to_encode.update({"exp": expire})
+    to_encode.update({"exp": expire, "type": "access"})
     return jwt.encode(to_encode, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
 
 
+def create_refresh_token(data: dict) -> str:
+    to_encode = data.copy()
+    expire = datetime.now(timezone.utc) + timedelta(
+        minutes=settings.REFRESH_TOKEN_EXPIRE_MINUTES
+    )
+    to_encode.update({"exp": expire, "type": "refresh"})
+    return jwt.encode(to_encode, settings.REFRESH_SECRET_KEY, algorithm=settings.ALGORITHM)
+
+
 def decode_access_token(token: str) -> dict | None:
-    try:
-        return jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
-    except Exception:
+    if token in _token_blacklist:
         return None
+    try:
+        payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
+        if payload.get("type") != "access":
+            return None
+        return payload
+    except jwt.PyJWTError:
+        return None
+
+
+def decode_refresh_token(token: str) -> dict | None:
+    if token in _token_blacklist:
+        return None
+    try:
+        payload = jwt.decode(token, settings.REFRESH_SECRET_KEY, algorithms=[settings.ALGORITHM])
+        if payload.get("type") != "refresh":
+            return None
+        return payload
+    except jwt.PyJWTError:
+        return None
+
+
+def blacklist_token(token: str) -> None:
+    """Add a token to the blacklist. LRU-evicts oldest when at capacity."""
+    if token in _token_blacklist:
+        _token_blacklist.move_to_end(token)
+        return
+    if len(_token_blacklist) >= _BLACKLIST_MAX_SIZE:
+        _token_blacklist.popitem(last=False)
+    _token_blacklist[token] = None

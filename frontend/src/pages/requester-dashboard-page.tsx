@@ -46,7 +46,7 @@ export default function RequesterDashboardPage() {
 
               {/* Quick Actions */}
               <div>
-                <h2 className="mb-4 text-center font-display text-lg font-semibold text-ink-950">
+                <h2 className="mb-4 font-display text-lg font-semibold text-ink-950">
                   Quick Actions
                 </h2>
                 <div className="grid gap-4 sm:grid-cols-2">
@@ -120,7 +120,7 @@ function RequesterRequests() {
 
   return (
     <div className="rounded-3xl border border-ink-900/10 bg-bone-50">
-      <div className="flex items-center justify-center border-b border-ink-900/10 px-6 py-4">
+      <div className="flex items-center border-b border-ink-900/10 px-6 py-4">
         <h2 className="font-display text-lg font-semibold text-ink-950">
           My Requests
         </h2>
@@ -133,8 +133,15 @@ function RequesterRequests() {
         ) : requests.length === 0 ? (
           <div className="flex flex-col items-center justify-center gap-3 py-12 text-center">
             <p className="text-sm text-ink-500">
-              No requests yet. Create your first blood request.
+              No requests yet.
             </p>
+            <Link
+              to="/dashboard/requester/requests"
+              className="inline-flex items-center gap-2 rounded-full bg-blood-600 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blood-500 active:translate-y-[1px]"
+            >
+              <Plus size={16} weight="bold" />
+              Create your first blood request
+            </Link>
           </div>
         ) : (
           <table className="w-full text-left text-sm">

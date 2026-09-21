@@ -12,7 +12,7 @@ export function SocialProof() {
     <section className="border-y border-ink-900/10 bg-bone-100">
       <div className="container-shell py-16 md:py-20">
         <Reveal className="mb-10 flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
-          <p className="max-w-md text-pretty text-lg font-medium text-ink-800">
+          <p className="max-w-md text-pretty text-lg font-medium text-ink-600">
             Serving an entire region's blood supply network — donors, hospitals,
             and families who couldn't wait.
           </p>
@@ -22,7 +22,7 @@ export function SocialProof() {
           {stats.map((stat, i) => (
             <Reveal key={stat.label} delay={i * 0.07}>
               <div className="border-l-2 border-blood-500 pl-5">
-                <p className="font-display text-4xl font-semibold tracking-tight text-ink-950 md:text-5xl">
+                <p className="font-display text-3xl font-semibold tracking-tight text-ink-950 md:text-5xl">
                   {stat.value}
                 </p>
                 <p className="mt-2 text-sm leading-snug text-ink-600">{stat.label}</p>

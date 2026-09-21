@@ -1,7 +1,9 @@
+import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import type { ReactNode } from "react";
 import { Drop, SignOut } from "@phosphor-icons/react";
 import { useAuth } from "@/components/auth/auth-context";
+import { ConfirmModal } from "@/components/ui/confirm-modal";
 
 export function DashboardShell({
   title,
@@ -12,6 +14,7 @@ export function DashboardShell({
 }) {
   const { role, logout } = useAuth();
   const navigate = useNavigate();
+  const [showLogout, setShowLogout] = useState(false);
 
   function handleLogout() {
     logout();
@@ -37,7 +40,7 @@ export function DashboardShell({
             </span>
             <button
               type="button"
-              onClick={handleLogout}
+              onClick={() => setShowLogout(true)}
               className="inline-flex items-center gap-2 rounded-full border border-ink-900/15 bg-bone-50 px-4 py-2 text-sm font-semibold text-ink-900 transition-colors hover:border-ink-900/30 hover:bg-ink-900/5"
             >
               <SignOut size={16} weight="bold" />
@@ -53,6 +56,17 @@ export function DashboardShell({
         </h1>
         <div className="mt-8">{children}</div>
       </main>
+
+      <ConfirmModal
+        open={showLogout}
+        title="Sign out"
+        message="Are you sure you want to sign out?"
+        confirmLabel="Sign out"
+        cancelLabel="Cancel"
+        danger
+        onConfirm={handleLogout}
+        onCancel={() => setShowLogout(false)}
+      />
     </div>
   );
 }

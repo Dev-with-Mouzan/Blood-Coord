@@ -116,7 +116,7 @@ export function Navbar() {
                 }}
                 className={`rounded-full px-4 py-2 text-sm font-medium transition-colors ${
                   isActive
-                    ? "bg-bone-50/10 text-bone-50"
+                    ? "border-b-2 border-blood-500 bg-bone-50/15 text-bone-50"
                     : "text-bone-200 hover:bg-bone-50/10 hover:text-bone-50"
                 }`}
               >
@@ -178,7 +178,7 @@ export function Navbar() {
                     }}
                     className={`rounded-xl px-3 py-3 text-base font-medium ${
                       isActive
-                        ? "bg-bone-50/10 text-bone-50"
+                        ? "border-b-2 border-blood-500 bg-bone-50/15 text-bone-50"
                         : "text-bone-200 hover:bg-bone-50/10"
                     }`}
                   >

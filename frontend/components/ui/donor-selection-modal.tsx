@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { X, Drop, Check, ChatCircleDots } from "@phosphor-icons/react";
 import { useNavigate } from "react-router-dom";
 import { requestsApi, type DonorInfo, type AvailableDonorsResponse } from "@/lib/requests";
@@ -17,6 +17,35 @@ export function DonorSelectionModal({ requestPublicId, onClose, onNotified }: Do
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
+  const modalRef = useRef<HTMLDivElement>(null);
+  const firstFocusableRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        onClose();
+        return;
+      }
+      if (e.key === "Tab" && modalRef.current) {
+        const focusables = modalRef.current.querySelectorAll<HTMLElement>(
+          'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
+        );
+        if (focusables.length === 0) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    }
+    document.addEventListener("keydown", handleKeyDown);
+    firstFocusableRef.current?.focus();
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [onClose]);
 
   useEffect(() => {
     (async () => {
@@ -43,14 +72,6 @@ export function DonorSelectionModal({ requestPublicId, onClose, onNotified }: Do
     });
   }
 
-  function selectAll(donors: DonorInfo[]) {
-    setSelected((prev) => {
-      const next = new Set(prev);
-      donors.forEach((d) => next.add(d.public_id));
-      return next;
-    });
-  }
-
   async function handleSend() {
     if (selected.size === 0) return;
     setSending(true);
@@ -70,9 +91,9 @@ export function DonorSelectionModal({ requestPublicId, onClose, onNotified }: Do
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink-950/50 backdrop-blur-sm p-4">
-      <div className="relative w-full max-w-2xl max-h-[80vh] overflow-hidden rounded-3xl border border-ink-900/10 bg-bone-50 shadow-2xl">
+      <div ref={modalRef} role="dialog" aria-modal="true" className="relative flex w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-ink-900/10 bg-bone-50 shadow-2xl" style={{ maxHeight: "80vh" }}>
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-ink-900/10 px-6 py-4">
+        <div className="flex shrink-0 items-center justify-between border-b border-ink-900/10 px-6 py-4">
           <div>
             <h2 className="font-display text-lg font-semibold text-ink-950">
               Select Donors to Notify
@@ -82,8 +103,10 @@ export function DonorSelectionModal({ requestPublicId, onClose, onNotified }: Do
             </p>
           </div>
           <button
+            ref={firstFocusableRef}
             type="button"
             onClick={onClose}
+            aria-label="Close"
             className="rounded-full p-2 text-ink-400 hover:bg-ink-900/5 hover:text-ink-600"
           >
             <X size={20} />
@@ -91,7 +114,7 @@ export function DonorSelectionModal({ requestPublicId, onClose, onNotified }: Do
         </div>
 
         {/* Content */}
-        <div className="overflow-y-auto p-6">
+        <div className="min-h-0 flex-1 overflow-y-auto p-6">
           {loading ? (
             <div className="flex items-center justify-center py-12">
               <div className="h-8 w-8 animate-spin rounded-full border-2 border-ink-900/15 border-t-blood-600" />
@@ -115,8 +138,7 @@ export function DonorSelectionModal({ requestPublicId, onClose, onNotified }: Do
               {/* Exact Match */}
               {data && data.exact_match.length > 0 && (
                 <div>
-                  <div className="mb-3 flex items-center justify-between">
-                    <div className="flex items-center gap-2">
+                  <div className="mb-3 flex items-center gap-2">
                       <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-semibold text-emerald-700">
                         Exact Match
                       </span>
@@ -124,14 +146,6 @@ export function DonorSelectionModal({ requestPublicId, onClose, onNotified }: Do
                         {data.exact_match.length} donor{data.exact_match.length !== 1 ? "s" : ""}
                       </span>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => selectAll(data.exact_match)}
-                      className="text-xs font-semibold text-blood-600 hover:text-blood-700"
-                    >
-                      Select all
-                    </button>
-                  </div>
                   <div className="flex flex-col gap-2">
                     {data.exact_match.map((donor) => (
                       <DonorCard
@@ -150,8 +164,7 @@ export function DonorSelectionModal({ requestPublicId, onClose, onNotified }: Do
               {/* Compatible */}
               {data && data.compatible.length > 0 && (
                 <div>
-                  <div className="mb-3 flex items-center justify-between">
-                    <div className="flex items-center gap-2">
+                    <div className="mb-3 flex items-center gap-2">
                       <span className="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-700">
                         Compatible
                       </span>
@@ -159,14 +172,6 @@ export function DonorSelectionModal({ requestPublicId, onClose, onNotified }: Do
                         {data.compatible.length} donor{data.compatible.length !== 1 ? "s" : ""}
                       </span>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => selectAll(data.compatible)}
-                      className="text-xs font-semibold text-blood-600 hover:text-blood-700"
-                    >
-                      Select all
-                    </button>
-                  </div>
                   <div className="flex flex-col gap-2">
                     {data.compatible.map((donor) => (
                       <DonorCard
@@ -187,7 +192,7 @@ export function DonorSelectionModal({ requestPublicId, onClose, onNotified }: Do
 
         {/* Footer */}
         {!loading && !sent && totalDonors > 0 && (
-          <div className="flex items-center justify-between border-t border-ink-900/10 px-6 py-4">
+          <div className="flex shrink-0 items-center justify-between border-t border-ink-900/10 px-6 py-4">
             <p className="text-sm text-ink-500">
               {selected.size} donor{selected.size !== 1 ? "s" : ""} selected
             </p>

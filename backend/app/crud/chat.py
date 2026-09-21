@@ -1,11 +1,13 @@
 import uuid
 
-from sqlalchemy.orm import Session
+from sqlalchemy import text
+from sqlalchemy.orm import Session, joinedload
 
 from app.models.chat import ChatThread, Message
 
 
 def get_or_create_thread(db: Session, donor_id: int, requester_id: int, blood_request_id: int) -> ChatThread:
+    # Try to find existing thread first
     thread = (
         db.query(ChatThread)
         .filter(
@@ -18,6 +20,34 @@ def get_or_create_thread(db: Session, donor_id: int, requester_id: int, blood_re
     if thread:
         return thread
 
+    # Use raw SQL INSERT with ON CONFLICT to handle race condition
+    try:
+        db.execute(
+            text(
+                "INSERT INTO chat_threads (donor_id, requester_id, blood_request_id, created_at) "
+                "VALUES (:donor_id, :requester_id, :blood_request_id, now()) "
+                "ON CONFLICT DO NOTHING"
+            ),
+            {"donor_id": donor_id, "requester_id": requester_id, "blood_request_id": blood_request_id},
+        )
+        db.commit()
+    except Exception:
+        db.rollback()
+
+    # Now fetch the thread (either we just created it or another worker did)
+    thread = (
+        db.query(ChatThread)
+        .filter(
+            ChatThread.donor_id == donor_id,
+            ChatThread.requester_id == requester_id,
+            ChatThread.blood_request_id == blood_request_id,
+        )
+        .first()
+    )
+    if thread:
+        return thread
+
+    # Fallback: create normally (should rarely happen)
     thread = ChatThread(donor_id=donor_id, requester_id=requester_id, blood_request_id=blood_request_id)
     db.add(thread)
     db.commit()
@@ -31,18 +61,21 @@ def get_thread_by_public_id(db: Session, public_id: str | uuid.UUID) -> ChatThre
         thread = db.query(ChatThread).filter(ChatThread.public_id == str_val).first()
         if thread is not None:
             return thread
-    except Exception:
-        pass
+    except Exception as e:
+        import logging
+        logging.warning(f"Chat thread lookup error: {e}")
 
     try:
         uuid_val = uuid.UUID(str_val) if not isinstance(public_id, uuid.UUID) else public_id
         return db.query(ChatThread).filter(ChatThread.public_id == uuid_val).first()
-    except Exception:
+    except Exception as e:
+        import logging
+        logging.warning(f"Chat thread UUID lookup error: {e}")
         return None
 
 
-def create_message(db: Session, thread_id: int, sender_role: str, content: str) -> Message:
-    message = Message(thread_id=thread_id, sender_role=sender_role, content=content)
+def create_message(db: Session, thread_id: int, sender_role: str, content: str, sender_id: int | None = None) -> Message:
+    message = Message(thread_id=thread_id, sender_role=sender_role, content=content, sender_id=sender_id)
     db.add(message)
     db.commit()
     db.refresh(message)
@@ -57,9 +90,25 @@ def get_threads_for_request(db: Session, blood_request_id: int):
     return db.query(ChatThread).filter(ChatThread.blood_request_id == blood_request_id).all()
 
 
-def get_threads_for_donor(db: Session, donor_id: int) -> list[ChatThread]:
-    return db.query(ChatThread).filter(ChatThread.donor_id == donor_id).order_by(ChatThread.created_at.desc()).all()
+def get_threads_for_donor(db: Session, donor_id: int, limit: int = 50, offset: int = 0) -> list[ChatThread]:
+    return (
+        db.query(ChatThread)
+        .filter(ChatThread.donor_id == donor_id)
+        .options(joinedload(ChatThread.messages))
+        .order_by(ChatThread.created_at.desc())
+        .offset(offset)
+        .limit(limit)
+        .all()
+    )
 
 
-def get_threads_for_requester(db: Session, requester_id: int) -> list[ChatThread]:
-    return db.query(ChatThread).filter(ChatThread.requester_id == requester_id).order_by(ChatThread.created_at.desc()).all()
+def get_threads_for_requester(db: Session, requester_id: int, limit: int = 50, offset: int = 0) -> list[ChatThread]:
+    return (
+        db.query(ChatThread)
+        .filter(ChatThread.requester_id == requester_id)
+        .options(joinedload(ChatThread.messages))
+        .order_by(ChatThread.created_at.desc())
+        .offset(offset)
+        .limit(limit)
+        .all()
+    )

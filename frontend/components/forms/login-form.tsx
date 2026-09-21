@@ -29,12 +29,13 @@ function LoginFormInner() {
     const password = String(form.get("password") ?? "");
 
     try {
-      const token =
-        role === "donor"
-          ? await authApi.loginDonor(phone, password)
-          : await authApi.loginRequester(phone, password);
+      if (role === "donor") {
+        await authApi.loginDonor(phone, password);
+      } else {
+        await authApi.loginRequester(phone, password);
+      }
 
-      login(role, token);
+      login(role);
       navigate(role === "donor" ? "/dashboard/donor" : "/dashboard/requester");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Incorrect phone number or password.");

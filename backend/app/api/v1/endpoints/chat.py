@@ -1,6 +1,6 @@
 # WebSocket + REST chat endpoints
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -17,6 +17,7 @@ from app.crud.donor import get_donor_by_public_id
 from app.crud.donor_request import get_donor_request_by_donor_and_blood_request
 from app.crud.requester import get_requester_by_public_id
 from app.dependencies import get_current_donor_or_requester
+from app.models.blood_request import BloodRequest
 from app.models.donor import Donor
 from app.models.requester import Requester
 from app.models.chat import Message, ChatThread
@@ -112,25 +113,27 @@ def create_thread(
 
 @router.get("/threads")
 def list_threads(
+    limit: int = Query(50, ge=1, le=100),
+    offset: int = Query(0, ge=0),
     auth=Depends(get_current_donor_or_requester),
     db: Session = Depends(get_db),
 ):
     role, user = auth
 
     if role == "donor":
-        threads = get_threads_for_donor(db, user.id)
+        threads = get_threads_for_donor(db, user.id, limit=limit, offset=offset)
         result = []
         for thread in threads:
             requester = db.query(Requester).filter(Requester.id == thread.requester_id).first()
-            last_msg = db.query(Message).filter(Message.thread_id == thread.id).order_by(Message.created_at.desc()).first()
-            unread_count = db.query(Message).filter(
-                Message.thread_id == thread.id,
-                Message.sender_role == "requester",
-                Message.is_read == False,
-            ).count()
+            messages = sorted(thread.messages, key=lambda m: m.created_at, reverse=True)
+            last_msg = messages[0] if messages else None
+            unread_count = sum(
+                1 for m in messages
+                if m.sender_role == "requester" and not m.is_read
+            )
             result.append({
                 "public_id": str(thread.public_id),
-                "donor_name": requester.name if requester else "Unknown",
+                "participant_name": requester.name if requester else "Unknown",
                 "donor_blood_group": "",
                 "last_message": last_msg.content if last_msg else "",
                 "last_message_time": last_msg.created_at.isoformat() if last_msg else "",
@@ -139,19 +142,19 @@ def list_threads(
         return result
 
     elif role == "requester":
-        threads = get_threads_for_requester(db, user.id)
+        threads = get_threads_for_requester(db, user.id, limit=limit, offset=offset)
         result = []
         for thread in threads:
             donor = db.query(Donor).filter(Donor.id == thread.donor_id).first()
-            last_msg = db.query(Message).filter(Message.thread_id == thread.id).order_by(Message.created_at.desc()).first()
-            unread_count = db.query(Message).filter(
-                Message.thread_id == thread.id,
-                Message.sender_role == "donor",
-                Message.is_read == False,
-            ).count()
+            messages = sorted(thread.messages, key=lambda m: m.created_at, reverse=True)
+            last_msg = messages[0] if messages else None
+            unread_count = sum(
+                1 for m in messages
+                if m.sender_role == "donor" and not m.is_read
+            )
             result.append({
                 "public_id": str(thread.public_id),
-                "donor_name": donor.name if donor else "Unknown",
+                "participant_name": donor.name if donor else "Unknown",
                 "donor_blood_group": donor.blood_group if donor else "",
                 "last_message": last_msg.content if last_msg else "",
                 "last_message_time": last_msg.created_at.isoformat() if last_msg else "",
@@ -176,13 +179,23 @@ def send_message(
 
     _check_participant(thread, role, user)
 
+    blood_request = db.query(BloodRequest).filter(BloodRequest.id == thread.blood_request_id).first()
+    if blood_request and blood_request.status in ("FULFILLED", "CLOSED"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This blood request has been {} and is no longer accepting messages.".format(
+                blood_request.status.lower()
+            ),
+        )
+
     message = create_message(db, thread.id, role, payload.content)
 
     # Create notification for the recipient (non-blocking)
     try:
         _create_message_notification(db, thread, role, payload.content)
-    except Exception:
-        pass
+    except Exception as e:
+        import logging
+        logging.warning(f"Notification error: {e}")
 
     return message
 
@@ -205,13 +218,13 @@ def read_messages(
         db.query(Message).filter(
             Message.thread_id == thread.id,
             Message.sender_role == "requester",
-            Message.is_read == False,
+            Message.is_read.is_(False),
         ).update({"is_read": True})
     else:
         db.query(Message).filter(
             Message.thread_id == thread.id,
             Message.sender_role == "donor",
-            Message.is_read == False,
+            Message.is_read.is_(False),
         ).update({"is_read": True})
     db.commit()
 

@@ -1,25 +1,21 @@
-import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import Column, DateTime, ForeignKey, Integer, String
-from sqlalchemy.dialects.postgresql import UUID as PG_UUID
+from sqlalchemy import CheckConstraint, Column, DateTime, ForeignKey, Integer, String
 from sqlalchemy.orm import relationship
-from sqlalchemy import String as GenericString
 
-from app.core.database import Base, engine
-
-
-def _uuid_column():
-    if engine.dialect.name == "postgresql":
-        return Column(PG_UUID(as_uuid=True), unique=True, default=uuid.uuid4, index=True)
-    return Column(GenericString(36), unique=True, default=lambda: str(uuid.uuid4()), index=True)
+from app.core.database import Base
+from app.core.utils import uuid_column
 
 
 class BloodRequest(Base):
     __tablename__ = "blood_requests"
+    __table_args__ = (
+        CheckConstraint("status IN ('PENDING', 'FULFILLED', 'CLOSED')", name="ck_blood_request_status"),
+        CheckConstraint("urgency IN ('CRITICAL', 'URGENT', 'NORMAL')", name="ck_blood_request_urgency"),
+    )
 
     id = Column(Integer, primary_key=True, index=True)
-    public_id = _uuid_column()
+    public_id = uuid_column()
 
     requester_id = Column(Integer, ForeignKey("requesters.id"), nullable=False, index=True)
 
@@ -44,4 +40,3 @@ class BloodRequest(Base):
     @property
     def requester_public_id(self) -> str:
         return str(self.requester.public_id) if self.requester else ""
-

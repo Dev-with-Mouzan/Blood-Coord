@@ -1,7 +1,7 @@
 # requester CRUD
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.core.database import get_db
 from app.dependencies import get_current_requester
@@ -15,8 +15,8 @@ router = APIRouter(prefix="/requesters", tags=["requesters"])
 
 
 class RequesterUpdate(BaseModel):
-    name: str | None = None
-    address: str | None = None
+    name: str | None = Field(None, min_length=1, max_length=100)
+    address: str | None = Field(None, max_length=500)
 
 
 @router.get("/me", response_model=RequesterOut)
@@ -62,7 +62,7 @@ def get_unread_count(
         db.query(Notification)
         .filter(
             Notification.requester_id == current_requester.id,
-            Notification.is_read == False,
+            Notification.is_read.is_(False),
         )
         .count()
     )
@@ -96,7 +96,7 @@ def mark_all_read(
     db: Session = Depends(get_db),
 ):
     db.query(Notification).filter(
-        Notification.requester_id == current_requester.id, Notification.is_read == False
+        Notification.requester_id == current_requester.id, Notification.is_read.is_(False)
     ).update({"is_read": True})
     db.commit()
     return {"ok": True}

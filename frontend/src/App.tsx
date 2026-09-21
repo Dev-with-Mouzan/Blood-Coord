@@ -1,5 +1,5 @@
-import { lazy, Suspense } from "react";
-import { Routes, Route, Navigate, useLocation } from "react-router-dom";
+import { lazy, Suspense, Component, type ReactNode } from "react";
+import { Routes, Route, Navigate, useLocation, Outlet } from "react-router-dom";
 import { AuthProvider, useAuth } from "../components/auth/auth-context";
 import { HealthPoller } from "../components/ui/health-poller";
 import { Footer } from "../components/sections/footer";
@@ -20,7 +20,31 @@ const RequesterProfilePage = lazy(() => import("./pages/requester-profile-page")
 const RequesterRequestsPage = lazy(() => import("./pages/requester-requests-page"));
 const RequesterChatsPage = lazy(() => import("./pages/requester-chats-page"));
 const SearchPage = lazy(() => import("./pages/search-page"));
+const VerifyPhonePage = lazy(() => import("./pages/verify-phone-page"));
 const ChatPage = lazy(() => import("./pages/chat-page"));
+
+function ProtectedRoute({ allowedRole }: { allowedRole: "donor" | "requester" }) {
+  const { role, loading } = useAuth();
+
+  if (loading) return null;
+
+  if (!role) {
+    return <Navigate to="/login" replace />;
+  }
+
+  if (role !== allowedRole) {
+    return <Navigate to={role === "requester" ? "/dashboard/requester" : "/dashboard/donor"} replace />;
+  }
+
+  return <Outlet />;
+}
+
+function AuthRequired({ children }: { children: ReactNode }) {
+  const { role, loading } = useAuth();
+  if (loading) return null;
+  if (!role) return <Navigate to="/login" replace />;
+  return <>{children}</>;
+}
 
 function PageLoader() {
   return (
@@ -30,15 +54,48 @@ function PageLoader() {
   );
 }
 
+class ErrorBoundary extends Component<{ children: ReactNode }, { hasError: boolean }> {
+  state = { hasError: false };
+
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+
+  componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
+    console.error("React error boundary:", error, errorInfo);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="flex min-h-[100dvh] flex-col items-center justify-center gap-4 text-center">
+          <p className="text-lg font-medium text-ink-900">Something went wrong.</p>
+          <button
+            onClick={() => {
+              this.setState({ hasError: false });
+              window.location.href = "/";
+            }}
+            className="rounded-lg bg-blood-600 px-4 py-2 text-sm font-medium text-white hover:bg-blood-700"
+          >
+            Go to Home
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 function DashboardRedirect() {
-  const { role } = useAuth();
+  const { role, loading } = useAuth();
+  if (loading) return <PageLoader />;
   if (role === "requester") {
     return <Navigate to="/dashboard/requester" replace />;
   }
   return <Navigate to="/dashboard/donor" replace />;
 }
 
-const HIDE_FOOTER_PATHS = ["/chat", "/login", "/signup", "/forgot-password"];
+const HIDE_FOOTER_PATHS = ["/chat", "/login", "/signup", "/forgot-password", "/dashboard"];
 
 export function App() {
   const { pathname } = useLocation();
@@ -46,34 +103,45 @@ export function App() {
 
   return (
     <AuthProvider>
-      <Suspense fallback={<PageLoader />}>
-        <Routes>
-          <Route path="/" element={<LandingPage />} />
+      <ErrorBoundary>
+        <Suspense fallback={<PageLoader />}>
+          <Routes>
+            <Route path="/" element={<LandingPage />} />
 
-          <Route path="/login" element={<LoginPage />} />
-          <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-          <Route path="/signup" element={<SignupPage />} />
-          <Route path="/signup-donor" element={<Navigate to="/signup?role=donor" replace />} />
-          <Route path="/signup-requester" element={<Navigate to="/signup?role=requester" replace />} />
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+            <Route path="/signup" element={<SignupPage />} />
+            <Route path="/signup-donor" element={<Navigate to="/signup?role=donor" replace />} />
+            <Route path="/signup-requester" element={<Navigate to="/signup?role=requester" replace />} />
+            <Route path="/verify-phone" element={<VerifyPhonePage />} />
 
-          <Route path="/dashboard" element={<DashboardRedirect />} />
-          <Route path="/dashboard/donor" element={<DonorDashboardPage />} />
-          <Route path="/dashboard/donor/profile" element={<DonorProfilePage />} />
-          <Route path="/dashboard/donor/requests" element={<DonorRequestsPage />} />
-          <Route path="/dashboard/donor/history" element={<DonorHistoryPage />} />
-          <Route path="/dashboard/donor/chats" element={<DonorChatsPage />} />
-          <Route path="/dashboard/requester" element={<RequesterDashboardPage />} />
-          <Route path="/dashboard/requester/profile" element={<RequesterProfilePage />} />
-          <Route path="/dashboard/requester/requests" element={<RequesterRequestsPage />} />
-          <Route path="/dashboard/requester/chats" element={<RequesterChatsPage />} />
+            <Route path="/dashboard" element={<DashboardRedirect />} />
+            <Route path="/dashboard/donor" element={<ProtectedRoute allowedRole="donor" />}>
+              <Route index element={<DonorDashboardPage />} />
+              <Route path="profile" element={<DonorProfilePage />} />
+              <Route path="requests" element={<DonorRequestsPage />} />
+              <Route path="history" element={<DonorHistoryPage />} />
+              <Route path="chats" element={<DonorChatsPage />} />
+            </Route>
+            <Route path="/dashboard/requester" element={<ProtectedRoute allowedRole="requester" />}>
+              <Route index element={<RequesterDashboardPage />} />
+              <Route path="profile" element={<RequesterProfilePage />} />
+              <Route path="requests" element={<RequesterRequestsPage />} />
+              <Route path="chats" element={<RequesterChatsPage />} />
+            </Route>
 
-          <Route path="/search" element={<SearchPage />} />
-          <Route path="/chat/:chatId" element={<ChatPage />} />
+            <Route path="/search" element={
+              <AuthRequired><SearchPage /></AuthRequired>
+            } />
+            <Route path="/chat/:chatId" element={
+              <AuthRequired><ChatPage /></AuthRequired>
+            } />
 
-          <Route path="*" element={<NotFoundPage />} />
-        </Routes>
-        {showFooter && <Footer />}
-      </Suspense>
+            <Route path="*" element={<NotFoundPage />} />
+          </Routes>
+          {showFooter && <Footer />}
+        </Suspense>
+      </ErrorBoundary>
       <HealthPoller />
     </AuthProvider>
   );

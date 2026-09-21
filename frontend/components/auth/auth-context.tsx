@@ -3,10 +3,12 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
-import { authApi, clearTokens, getToken, getRole, setToken } from "@/lib/auth-client";
+import { authApi, clearTokens, getRole } from "@/lib/auth-client";
 import type { DonorProfile, RequesterProfile } from "@/types";
 
 type Role = "donor" | "requester";
@@ -17,7 +19,7 @@ interface AuthContextValue {
   role: Role | null;
   user: User | null;
   loading: boolean;
-  login: (role: Role, token: string) => void;
+  login: (role: Role) => void;
   logout: () => void;
   refresh: () => Promise<void>;
 }
@@ -28,11 +30,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [role, setRole] = useState<Role | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
+  const abortRef = useRef<AbortController | null>(null);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (signal?: AbortSignal) => {
     const currentRole = getRole();
-    const token = getToken(currentRole ?? "donor");
-    if (!currentRole || !token) {
+    if (!currentRole) {
       setUser(null);
       setRole(null);
       setLoading(false);
@@ -40,17 +42,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
 
     try {
+      // Try to refresh the token first
       if (currentRole === "donor") {
-        const profile = await authApi.getDonorMe(token);
+        await authApi.refreshDonor();
+        const profile = await authApi.getDonorMe();
         setUser(profile);
       } else {
-        const profile = await authApi.getRequesterMe(token);
+        await authApi.refreshRequester();
+        const profile = await authApi.getRequesterMe();
         setUser(profile);
       }
       setRole(currentRole);
     } catch {
-      setUser(null);
-      setRole(currentRole);
+      if (!signal?.aborted) {
+        setUser(null);
+        setRole(null);
+        clearTokens();
+      }
     } finally {
       setLoading(false);
     }
@@ -60,33 +68,57 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     refresh();
   }, [refresh]);
 
-  const login = useCallback((newRole: Role, token: string) => {
-    setToken(newRole, token);
-    setRole(newRole);
+  const login = useCallback((newRole: Role) => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     setLoading(true);
     void (async () => {
       try {
         if (newRole === "donor") {
-          setUser(await authApi.getDonorMe(token));
+          setUser(await authApi.getDonorMe());
         } else {
-          setUser(await authApi.getRequesterMe(token));
+          setUser(await authApi.getRequesterMe());
         }
+        setRole(newRole);
       } catch {
-        setUser(null);
+        if (!controller.signal.aborted) {
+          setUser(null);
+          setRole(null);
+          clearTokens();
+        }
       } finally {
+        if (abortRef.current === controller) {
+          abortRef.current = null;
+        }
         setLoading(false);
       }
     })();
   }, []);
 
   const logout = useCallback(() => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    // Clear cookies via API
+    const role = getRole();
+    if (role === "donor") {
+      authApi.logoutDonor().catch(() => {});
+    } else if (role === "requester") {
+      authApi.logoutRequester().catch(() => {});
+    }
     clearTokens();
     setRole(null);
     setUser(null);
   }, []);
 
+  const value = useMemo(
+    () => ({ role, user, loading, login, logout, refresh }),
+    [role, user, loading, login, logout, refresh]
+  );
+
   return (
-    <AuthContext.Provider value={{ role, user, loading, login, logout, refresh }}>
+    <AuthContext.Provider value={value}>
       {children}
     </AuthContext.Provider>
   );

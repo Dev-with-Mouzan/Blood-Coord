@@ -21,10 +21,10 @@ function DonorMatches() {
   const [requests, setRequests] = useState<BloodRequest[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (signal?: AbortSignal) => {
     try {
       const token = getToken("donor");
-      const data = await api.get<BloodRequest[]>("/donors/me/matching-requests", token);
+      const data = await api.get<BloodRequest[]>("/donors/me/matching-requests", token, signal);
       setRequests(data);
     } catch {
       setRequests([]);
@@ -34,7 +34,9 @@ function DonorMatches() {
   }, []);
 
   useEffect(() => {
-    load();
+    const controller = new AbortController();
+    load(controller.signal);
+    return () => controller.abort();
   }, [load]);
 
   if (loading) {
@@ -71,10 +73,11 @@ function RequesterMatches() {
   const [loadingMatches, setLoadingMatches] = useState(false);
 
   useEffect(() => {
+    const controller = new AbortController();
     (async () => {
       try {
         const token = getToken("requester");
-        const data = await api.get<BloodRequest[]>("/requests/me", token);
+        const data = await api.get<BloodRequest[]>("/requests/me", token, controller.signal);
         setMyRequests(data);
       } catch {
         setMyRequests([]);
@@ -82,15 +85,16 @@ function RequesterMatches() {
         setLoading(false);
       }
     })();
+    return () => controller.abort();
   }, []);
 
-  const loadMatches = useCallback(async (requestId: string) => {
+  const loadMatches = useCallback(async (requestId: string, signal?: AbortSignal) => {
     setSelectedId(requestId);
     setLoadingMatches(true);
     setDonors([]);
     try {
       const token = getToken("requester");
-      const data = await api.get<DonorProfile[]>(`/requests/${requestId}/matches`, token);
+      const data = await api.get<DonorProfile[]>(`/requests/${requestId}/matches`, token, signal);
       setDonors(data);
     } catch {
       setDonors([]);
@@ -182,14 +186,16 @@ function RequestRow({
 }) {
   const navigate = useNavigate();
   const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   async function handleSendRequest() {
     setSending(true);
+    setError(null);
     try {
       await requestsApi.sendRequest(request.public_id, request.requester_public_id);
       navigate("/dashboard/donor/requests");
     } catch {
-      // silently fail
+      setError("Failed to send request. Please try again.");
     } finally {
       setSending(false);
     }
@@ -227,6 +233,9 @@ function RequestRow({
         {request.patient_context && (
           <p className="mt-1 text-xs text-ink-400">{request.patient_context}</p>
         )}
+        {error && (
+          <p className="mt-1 text-xs text-red-600">{error}</p>
+        )}
       </div>
       <Button onClick={handleSendRequest} disabled={sending} className="shrink-0">
         {sending ? "Sending..." : "Send Request"}
@@ -246,14 +255,16 @@ function DonorRow({
 }) {
   const navigate = useNavigate();
   const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   async function handleSendRequest() {
     setSending(true);
+    setError(null);
     try {
       await requestsApi.sendRequest(requestId, donor.public_id);
       navigate("/dashboard/requester/requests");
     } catch {
-      // silently fail
+      setError("Failed to send request. Please try again.");
     } finally {
       setSending(false);
     }
@@ -291,6 +302,9 @@ function DonorRow({
             {donor.available_to_donate ? "Available" : "Unavailable"}
           </span>
         </div>
+        {error && (
+          <p className="mt-1 text-xs text-red-600">{error}</p>
+        )}
       </div>
       <Button onClick={handleSendRequest} disabled={sending} className="shrink-0">
         {sending ? "Sending..." : "Send Request"}

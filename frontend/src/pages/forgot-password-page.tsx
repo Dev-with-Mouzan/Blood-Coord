@@ -34,7 +34,7 @@ function ForgotPasswordInner() {
       }
       setPhone(fullPhone);
       setStep("code");
-      setSuccess("Check your terminal for the reset code.");
+      setSuccess("A verification code has been sent to your phone.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong.");
     } finally {

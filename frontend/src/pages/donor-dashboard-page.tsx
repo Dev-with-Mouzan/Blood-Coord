@@ -12,31 +12,8 @@ import {
   ArrowRight,
   Clock,
   CheckCircle,
+  ClipboardText,
 } from "@phosphor-icons/react";
-
-const MOCK_HISTORY = [
-  {
-    id: "don-001",
-    date: "2025-11-15",
-    hospital: "City General Hospital",
-    units: 1,
-    status: "Completed",
-  },
-  {
-    id: "don-002",
-    date: "2025-08-20",
-    hospital: "St. Mary Medical Center",
-    units: 1,
-    status: "Completed",
-  },
-  {
-    id: "don-003",
-    date: "2025-05-10",
-    hospital: "Downtown Clinic",
-    units: 2,
-    status: "Completed",
-  },
-];
 
 const activityConfig: Record<string, { color: string; icon: string }> = {
   request: { color: "bg-blue-50 text-blue-600", icon: "R" },
@@ -59,22 +36,33 @@ const quickActions = [
   },
   {
     to: "/dashboard/donor/requests",
-    icon: ChatCircleDots,
+    icon: ClipboardText,
     label: "Blood Requests",
     description: "View requests matching your type",
   },
 ];
 
+interface DonationHistoryItem {
+  id: string;
+  date: string;
+  hospital: string;
+  units: number;
+  status: string;
+}
+
 export default function DonorDashboardPage() {
   const { user } = useAuth();
   const donor = user && "blood_group" in user ? (user as DonorProfile) : null;
   const [notifications, setNotifications] = useState<Notification[]>([]);
+  const [donationHistory, setDonationHistory] = useState<DonationHistoryItem[]>([]);
 
   useEffect(() => {
+    const controller = new AbortController();
     const token = getToken("donor");
     if (!token) return;
     fetch("/api/v1/donors/me/notifications", {
       headers: { Authorization: `Bearer ${token}` },
+      signal: controller.signal,
     })
       .then((r) => {
         if (!r.ok) throw new Error();
@@ -82,6 +70,24 @@ export default function DonorDashboardPage() {
       })
       .then((data) => setNotifications(Array.isArray(data) ? data : []))
       .catch(() => {});
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const token = getToken("donor");
+    if (!token) return;
+    fetch("/api/v1/donors/me/donation-history", {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: controller.signal,
+    })
+      .then((r) => {
+        if (!r.ok) throw new Error();
+        return r.json();
+      })
+      .then((data) => setDonationHistory(Array.isArray(data) ? data : []))
+      .catch(() => {});
+    return () => controller.abort();
   }, []);
 
   return (
@@ -110,27 +116,6 @@ export default function DonorDashboardPage() {
                         Welcome back to your donor dashboard.
                       </p>
                     </div>
-                  </div>
-
-                  <div className="flex items-center gap-2 sm:gap-3">
-                    <span className="inline-flex items-center gap-1.5 rounded-full border border-blood-200 bg-blood-50 px-3 py-1.5 text-xs font-semibold text-blood-700 sm:gap-2 sm:px-4 sm:py-2 sm:text-sm">
-                      <Drop size={13} weight="fill" className="sm:size-3.5" />
-                      {donor.blood_group}
-                    </span>
-                    <span
-                      className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold sm:gap-1.5 sm:px-4 sm:py-2 sm:text-sm ${
-                        donor.eligible_status
-                          ? "bg-emerald-50 text-emerald-700"
-                          : "bg-ink-100 text-ink-500"
-                      }`}
-                    >
-                      <span
-                        className={`h-1.5 w-1.5 rounded-full ${
-                          donor.eligible_status ? "bg-emerald-500" : "bg-ink-400"
-                        }`}
-                      />
-                      {donor.eligible_status ? "Eligible" : "Not Eligible"}
-                    </span>
                   </div>
                 </div>
               </div>
@@ -183,7 +168,7 @@ export default function DonorDashboardPage() {
 
               {/* Quick Actions */}
               <div>
-                <h2 className="mb-3 text-center font-display text-base font-semibold text-ink-950 sm:mb-4 sm:text-lg">
+                <h2 className="mb-3 font-display text-lg font-semibold text-ink-950 sm:mb-4 sm:text-xl">
                   Quick Actions
                 </h2>
                 <div className="grid grid-cols-3 gap-3 sm:gap-4">
@@ -197,7 +182,7 @@ export default function DonorDashboardPage() {
                         <action.icon size={20} weight="duotone" className="sm:size-6" />
                       </span>
                       <div>
-                        <p className="text-xs font-semibold text-ink-950 sm:text-sm">{action.label}</p>
+                        <p className="text-sm font-semibold text-blood-700 sm:text-base">{action.label}</p>
                         <p className="mt-0.5 hidden text-xs text-ink-500 sm:block">{action.description}</p>
                       </div>
                     </Link>
@@ -206,9 +191,9 @@ export default function DonorDashboardPage() {
               </div>
 
               {/* Activity & History */}
-              <div className="flex flex-col gap-6 lg:grid lg:grid-cols-5">
+              <div className="flex flex-col gap-6 lg:grid lg:grid-cols-3">
                 {/* Activity Feed */}
-                <div className="lg:col-span-2 rounded-3xl border border-ink-900/10 bg-bone-50">
+                <div className="lg:col-span-1 rounded-3xl border border-ink-900/10 bg-bone-50">
                   <div className="border-b border-ink-900/10 px-5 py-3 text-center sm:px-6 sm:py-4">
                     <h2 className="font-display text-base font-semibold text-ink-950 sm:text-lg">
                       Recent Activity
@@ -252,7 +237,7 @@ export default function DonorDashboardPage() {
                 </div>
 
                 {/* Donation History */}
-                <div className="lg:col-span-3 rounded-3xl border border-ink-900/10 bg-bone-50">
+                <div className="lg:col-span-2 rounded-3xl border border-ink-900/10 bg-bone-50">
                   <div className="flex items-center justify-center border-b border-ink-900/10 px-5 py-3 sm:px-6 sm:py-4">
                     <h2 className="font-display text-base font-semibold text-ink-950 sm:text-lg">
                       Donation History
@@ -269,23 +254,31 @@ export default function DonorDashboardPage() {
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-ink-900/5">
-                        {MOCK_HISTORY.map((item) => (
-                          <tr key={item.id} className="transition-colors hover:bg-ink-900/5">
-                            <td className="px-4 py-3 text-xs text-ink-700 sm:px-6 sm:py-4 sm:text-sm">
-                              {new Date(item.date).toLocaleDateString()}
-                            </td>
-                            <td className="px-4 py-3 text-xs font-medium text-ink-900 sm:px-6 sm:py-4 sm:text-sm">
-                              {item.hospital}
-                            </td>
-                            <td className="px-4 py-3 text-xs text-ink-700 sm:px-6 sm:py-4 sm:text-sm">{item.units}</td>
-                            <td className="px-4 py-3 sm:px-6 sm:py-4">
-                              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 sm:gap-1.5 sm:px-2.5 sm:py-1 sm:text-xs">
-                                <span className="h-1 w-1 rounded-full bg-emerald-500" />
-                                {item.status}
-                              </span>
+                        {donationHistory.length === 0 ? (
+                          <tr>
+                            <td colSpan={4} className="px-4 py-8 text-center text-sm text-ink-400 sm:px-6">
+                              No donation history yet.
                             </td>
                           </tr>
-                        ))}
+                        ) : (
+                          donationHistory.map((item) => (
+                            <tr key={item.id} className="transition-colors hover:bg-ink-900/5">
+                              <td className="px-4 py-3 text-xs text-ink-500 sm:px-6 sm:py-4 sm:text-sm">
+                                {new Date(item.date).toLocaleDateString()}
+                              </td>
+                              <td className="px-4 py-3 text-xs font-medium text-ink-900 sm:px-6 sm:py-4 sm:text-sm">
+                                {item.hospital}
+                              </td>
+                              <td className="px-4 py-3 text-xs text-ink-500 sm:px-6 sm:py-4 sm:text-sm">{item.units}</td>
+                              <td className="px-4 py-3 sm:px-6 sm:py-4">
+                                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 sm:gap-1.5 sm:px-2.5 sm:py-1 sm:text-xs">
+                                  <span className="h-1 w-1 rounded-full bg-emerald-500" />
+                                  {item.status}
+                                </span>
+                              </td>
+                            </tr>
+                          ))
+                        )}
                       </tbody>
                     </table>
                   </div>

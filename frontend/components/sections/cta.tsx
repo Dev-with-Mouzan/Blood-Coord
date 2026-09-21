@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import { Reveal } from "@/components/ui/reveal";
-import { Drop } from "@phosphor-icons/react";
+import { ArrowRight, Drop } from "@phosphor-icons/react";
 
 export function CTA() {
   return (
@@ -14,6 +14,8 @@ export function CTA() {
             <img
               src="https://images.unsplash.com/photo-1536856136534-bb679c52a9aa?auto=format&fit=crop&w=1600&q=80"
               alt=""
+              loading="lazy"
+              decoding="async"
               className="absolute inset-0 h-full w-full object-cover opacity-40"
             />
             <div className="absolute inset-0 bg-gradient-to-b from-ink-950/80 via-ink-950/60 to-ink-950/85" />
@@ -42,13 +44,14 @@ export function CTA() {
             <div className="mt-9 flex flex-wrap items-center justify-center gap-3">
               <Link
                 to="/signup-donor"
-                className="inline-flex items-center gap-2 rounded-full bg-blood-600 px-7 py-3.5 text-base font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.25)] transition-colors hover:bg-blood-500 active:translate-y-[1px]"
+                className="group inline-flex items-center gap-2 rounded-full bg-blood-600 px-7 py-3.5 text-base font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.25)] transition-colors hover:bg-blood-500 active:translate-y-[1px]"
               >
                 Become a donor
+                <ArrowRight size={18} weight="bold" className="transition-transform group-hover:translate-x-0.5" />
               </Link>
               <Link
                 to="/signup-requester"
-                className="inline-flex items-center gap-2 rounded-full border border-bone-50/25 bg-white/5 px-7 py-3.5 text-base font-semibold text-bone-50 backdrop-blur transition-colors hover:bg-white/10"
+                className="inline-flex items-center gap-2 rounded-full border-2 border-bone-50/40 bg-white/10 px-7 py-3.5 text-base font-semibold text-bone-50 backdrop-blur transition-colors hover:border-bone-50/60 hover:bg-white/15"
               >
                 Request blood
               </Link>

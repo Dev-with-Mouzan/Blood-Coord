@@ -30,4 +30,11 @@ class RequesterOut(BaseModel):
     public_id: UUID | str
     name: str
     address: str
+    phone_verified: bool
     # phone_number deliberately excluded — never expose it
+
+
+class RequesterSignupResponse(BaseModel):
+    requester: RequesterOut
+    message: str
+    verify_code: str

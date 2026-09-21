@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { Reveal } from "@/components/ui/reveal";
 import {
+  ArrowRight,
   MagnifyingGlass,
   ShieldCheck,
   Clock,
@@ -35,16 +36,21 @@ export function Solution() {
     <section id="solution" className="bg-bone-100">
       <div className="container-shell grid gap-14 py-24 md:py-32 lg:grid-cols-2 lg:items-center lg:gap-20">
         <div className="relative">
-          <div className="overflow-hidden rounded-[1.75rem] border border-ink-900/10">
+          <div className="overflow-hidden rounded-[2rem] border border-ink-900/10">
             <img
               src="https://images.unsplash.com/photo-1615461066159-fea0960485d5?auto=format&fit=crop&w=1000&q=80"
               alt="Healthcare worker drawing blood from a donor's arm"
+              loading="lazy"
+              decoding="async"
               className="h-full w-full object-cover"
             />
           </div>
-          <div className="absolute -left-3 -top-3 rounded-2xl border border-ink-900/10 bg-bone-50 px-5 py-4 shadow-[0_20px_40px_-20px_rgba(26,20,16,0.35)] sm:-left-6">
-            <p className="font-display text-2xl font-semibold text-blood-600">Live</p>
-            <p className="text-xs text-ink-500">Donor availability tracked in real time</p>
+          <div className="mt-4 flex items-center gap-2">
+            <span className="relative flex h-2.5 w-2.5">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-blood-400 opacity-75" />
+              <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-blood-500" />
+            </span>
+            <span className="text-sm font-medium text-ink-600">Live — donor availability tracked in real time</span>
           </div>
         </div>
 
@@ -98,9 +104,10 @@ export function Solution() {
           <Reveal className="mt-8 text-center sm:text-left">
             <Link
               to="/signup-donor"
-              className="inline-flex items-center gap-2 rounded-full bg-ink-950 px-6 py-3 text-sm font-semibold text-bone-50 transition-colors hover:bg-ink-800 active:translate-y-[1px]"
+              className="group inline-flex items-center gap-2 rounded-full bg-blood-600 px-7 py-3.5 text-base font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.25)] transition-colors hover:bg-blood-500 active:translate-y-[1px]"
             >
               Become a donor
+              <ArrowRight size={18} weight="bold" className="transition-transform group-hover:translate-x-0.5" />
             </Link>          </Reveal>
         </div>
       </div>

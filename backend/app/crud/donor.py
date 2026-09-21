@@ -17,13 +17,16 @@ def get_donor_by_public_id(db: Session, public_id: str | uuid.UUID) -> Donor | N
         donor = db.query(Donor).filter(Donor.public_id == str_val).first()
         if donor is not None:
             return donor
-    except Exception:
-        pass
+    except Exception as e:
+        import logging
+        logging.warning(f"Donor lookup error: {e}")
 
     try:
         uuid_val = uuid.UUID(str_val) if not isinstance(public_id, uuid.UUID) else public_id
         return db.query(Donor).filter(Donor.public_id == uuid_val).first()
-    except Exception:
+    except Exception as e:
+        import logging
+        logging.warning(f"Donor UUID lookup error: {e}")
         return None
 
 
@@ -39,6 +42,7 @@ def create_donor(db: Session, donor_in: DonorSignup) -> Donor:
         weight=donor_in.weight,
         health_status=donor_in.health_status,
         last_donation_date=donor_in.last_donation_date,
+        phone_verified=False,
     )
     db.add(donor)
     db.commit()

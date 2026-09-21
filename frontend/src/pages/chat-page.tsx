@@ -1,6 +1,5 @@
 import { useEffect, useState, useRef } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import { motion } from "motion/react";
 import {
   PaperPlaneRight,
   ArrowLeft,
@@ -43,12 +42,15 @@ export default function ChatPage() {
       return;
     }
 
+    const controller = new AbortController();
+
     (async () => {
       try {
         try {
           const data = await api.get<Message[]>(
             `/chat/threads/${chatId}/messages`,
-            token
+            token,
+            controller.signal
           );
           setMessages(data);
           setThreadId(chatId);
@@ -61,13 +63,15 @@ export default function ChatPage() {
         const thread = await api.post<Thread>(
           "/chat/threads",
           { request_public_id: chatId },
-          token
+          token,
+          controller.signal
         );
         setThreadId(thread.public_id);
 
         const data = await api.get<Message[]>(
           `/chat/threads/${thread.public_id}/messages`,
-          token
+          token,
+          controller.signal
         );
         setMessages(data);
       } catch {
@@ -76,6 +80,8 @@ export default function ChatPage() {
         setLoading(false);
       }
     })();
+
+    return () => controller.abort();
   }, [chatId, role, navigate]);
 
   useEffect(() => {
@@ -134,7 +140,7 @@ export default function ChatPage() {
 
         {/* Header */}
         <header className="sticky top-0 z-40 border-b border-ink-900/10 bg-ink-950/95 backdrop-blur-xl">
-          <div className="container-shell flex h-16 items-center gap-4">
+          <div className="mx-auto flex h-16 max-w-2xl items-center gap-4 px-4 md:px-8">
             <button
               type="button"
               onClick={() => navigate(-1)}
@@ -147,7 +153,7 @@ export default function ChatPage() {
                 <ChatCircleDots size={20} />
               </span>
               <div>
-                <h1 className="text-sm font-semibold text-bone-50">
+                <h1 className="text-base font-semibold text-bone-50">
                   Blood Request Chat
                 </h1>
                 <p className="text-xs text-bone-200/60">
@@ -190,26 +196,19 @@ export default function ChatPage() {
                     </p>
                   </div>
                 ) : (
-                  <div className="flex flex-col gap-3">
+                  <div className="flex flex-col gap-2">
                     {messages.map((msg, i) => {
                       const isMe = msg.sender_role === role;
                       return (
-                        <motion.div
+                        <div
                           key={i}
-                          initial={{ opacity: 0, y: 10 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          transition={{
-                            delay: i * 0.02,
-                            duration: 0.25,
-                            ease: [0.16, 1, 0.3, 1],
-                          }}
                           className={
                             "flex " + (isMe ? "justify-end" : "justify-start")
                           }
                         >
                           <div
                             className={
-                              "relative max-w-[80%] rounded-2xl px-4 py-3 shadow-sm md:max-w-[65%] " +
+                              "relative max-w-[80%] rounded-2xl px-3 py-2 shadow-sm md:max-w-[65%] " +
                               (isMe
                                 ? "rounded-br-md bg-blood-600 text-white shadow-blood-600/20"
                                 : "rounded-bl-md border border-ink-900/10 bg-ink-950/5 text-ink-900")
@@ -225,7 +224,7 @@ export default function ChatPage() {
                               {formatTime(msg.created_at)}
                             </time>
                           </div>
-                        </motion.div>
+                        </div>
                       );
                     })}
                     <div ref={messagesEndRef} />
@@ -239,11 +238,12 @@ export default function ChatPage() {
                   <input
                     ref={inputRef}
                     type="text"
+                    aria-label="Type a message"
                     placeholder="Type a message…"
                     value={newMessage}
                     onChange={(e) => setNewMessage(e.target.value)}
                     disabled={sending}
-                    className="flex-1 rounded-full border border-ink-900/10 bg-bone-100 px-5 py-3 text-sm text-ink-900 placeholder:text-ink-400 transition-colors focus:border-blood-500 focus:outline-none focus:ring-2 focus:ring-blood-500/20"
+                    className="h-12 flex-1 rounded-full border border-ink-900/10 bg-bone-100 px-5 text-sm text-ink-900 placeholder:text-ink-400 transition-colors focus:border-blood-500 focus:outline-none focus:ring-2 focus:ring-blood-500/20"
                   />
                   <button
                     type="submit"

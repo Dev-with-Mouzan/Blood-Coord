@@ -31,6 +31,24 @@ export default function RequesterRequestsPage() {
   const requester = user && "address" in user && !("blood_group" in user) ? (user as RequesterProfile) : null;
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [connections, setConnections] = useState<DonorRequest[]>([]);
+  const [connectionsLoading, setConnectionsLoading] = useState(true);
+
+  const loadConnections = useCallback(async (signal?: AbortSignal) => {
+    try {
+      setConnections(await requestsApi.listConnections(signal));
+    } catch {
+      setConnections([]);
+    } finally {
+      setConnectionsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    loadConnections(controller.signal);
+    return () => controller.abort();
+  }, [loadConnections, refreshKey]);
 
   return (
     <AuthGate>
@@ -57,8 +75,8 @@ export default function RequesterRequestsPage() {
                 </button>
               </div>
 
-              <RequesterRequestsList key={refreshKey} />
-              <ConnectionStatusList key={refreshKey} />
+              <RequesterRequestsList key={refreshKey} connections={connections} />
+              <ConnectionStatusList key={refreshKey} connections={connections} loading={connectionsLoading} />
             </div>
           )}
         </main>
@@ -77,13 +95,13 @@ export default function RequesterRequestsPage() {
   );
 }
 
-function RequesterRequestsList() {
+function RequesterRequestsList({ connections }: { connections: DonorRequest[] }) {
   const [requests, setRequests] = useState<BloodRequest[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (signal?: AbortSignal) => {
     try {
-      setRequests(await requestsApi.listMine());
+      setRequests(await requestsApi.listMine(signal));
     } catch {
       setRequests([]);
     } finally {
@@ -92,8 +110,17 @@ function RequesterRequestsList() {
   }, []);
 
   useEffect(() => {
-    load();
+    const controller = new AbortController();
+    load(controller.signal);
+    return () => controller.abort();
   }, [load]);
+
+  const acceptedByRequest = new Map<string, DonorRequest>();
+  for (const conn of connections) {
+    if (conn.status === "ACCEPTED") {
+      acceptedByRequest.set(conn.blood_request_public_id, conn);
+    }
+  }
 
   return (
     <div className="rounded-3xl border border-ink-900/10 bg-bone-50">
@@ -124,32 +151,39 @@ function RequesterRequestsList() {
               </tr>
             </thead>
             <tbody className="divide-y divide-ink-900/5">
-              {requests.map((req) => (
-                <tr key={req.public_id} className="hover:bg-ink-900/5">
-                  <td className="px-6 py-4 font-medium text-ink-900">
-                    {req.hospital}
-                  </td>
-                  <td className="px-6 py-4">
-                    <span className="rounded-full bg-blood-100 px-2.5 py-1 text-xs font-semibold text-blood-700">
-                      {req.blood_type}
-                    </span>
-                  </td>
-                  <td className="px-6 py-4 text-ink-700">{req.units_needed}</td>
-                  <td className="px-6 py-4">
-                    <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${urgencyStyles[req.urgency] || ""}`}>
-                      {req.urgency}
-                    </span>
-                  </td>
-                  <td className="px-6 py-4">
-                    <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${statusStyles[req.status] || ""}`}>
-                      {req.status}
-                    </span>
-                  </td>
-                  <td className="px-6 py-4 text-ink-500">
-                    {new Date(req.created_at).toLocaleDateString()}
-                  </td>
-                </tr>
-              ))}
+              {requests.map((req) => {
+                const accepted = acceptedByRequest.get(req.public_id);
+                const displayStatus = accepted ? "MATCHED" : req.status;
+                const displayStyle = accepted
+                  ? "bg-emerald-100 text-emerald-700"
+                  : statusStyles[req.status] || "";
+                return (
+                  <tr key={req.public_id} className="hover:bg-ink-900/5">
+                    <td className="px-6 py-4 font-medium text-ink-900">
+                      {req.hospital}
+                    </td>
+                    <td className="px-6 py-4">
+                      <span className="rounded-full bg-blood-100 px-2.5 py-1 text-xs font-semibold text-blood-700">
+                        {req.blood_type}
+                      </span>
+                    </td>
+                    <td className="px-6 py-4 text-ink-500">{req.units_needed}</td>
+                    <td className="px-6 py-4">
+                      <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${urgencyStyles[req.urgency] || ""}`}>
+                        {req.urgency}
+                      </span>
+                    </td>
+                    <td className="px-6 py-4">
+                      <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${displayStyle}`}>
+                        {displayStatus}
+                      </span>
+                    </td>
+                    <td className="px-6 py-4 text-ink-500">
+                      {new Date(req.created_at).toLocaleDateString()}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         )}
@@ -158,24 +192,7 @@ function RequesterRequestsList() {
   );
 }
 
-function ConnectionStatusList() {
-  const [connections, setConnections] = useState<DonorRequest[]>([]);
-  const [loading, setLoading] = useState(true);
-
-  const load = useCallback(async () => {
-    try {
-      setConnections(await requestsApi.listConnections());
-    } catch {
-      setConnections([]);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    load();
-  }, [load]);
-
+function ConnectionStatusList({ connections, loading }: { connections: DonorRequest[]; loading: boolean }) {
   return (
     <div className="rounded-3xl border border-ink-900/10 bg-bone-50">
       <div className="border-b border-ink-900/10 px-6 py-4">
@@ -189,7 +206,7 @@ function ConnectionStatusList() {
         ) : connections.length === 0 ? (
           <div className="flex flex-col items-center justify-center gap-3 py-12 text-center">
             <p className="text-sm text-ink-500">
-              No donor requests yet. Send a request to a donor from Search.
+              No donor responses yet. Matches will appear here once a donor responds.
             </p>
           </div>
         ) : (
@@ -206,15 +223,20 @@ function ConnectionStatusList() {
             <tbody className="divide-y divide-ink-900/5">
               {connections.map((conn) => (
                 <tr key={conn.public_id} className="hover:bg-ink-900/5">
-                  <td className="px-6 py-4 font-medium text-ink-900">
-                    Donor
+                  <td className="px-6 py-4">
+                    <span className="inline-flex items-center gap-2">
+                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-blood-100 font-display text-xs font-bold text-blood-700">
+                        {conn.blood_type}
+                      </span>
+                      <span className="text-xs text-ink-500">Matched donor</span>
+                    </span>
                   </td>
                   <td className="px-6 py-4">
                     <span className="rounded-full bg-blood-100 px-2.5 py-1 text-xs font-semibold text-blood-700">
                       {conn.blood_type}
                     </span>
                   </td>
-                  <td className="px-6 py-4 text-ink-700">{conn.hospital}</td>
+                  <td className="px-6 py-4 text-ink-500">{conn.hospital}</td>
                   <td className="px-6 py-4">
                     <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${connectionStatusStyles[conn.status] || ""}`}>
                       {conn.status === "ACCEPTED" ? "Accepted" : conn.status === "REJECTED" ? "Rejected" : "Pending"}

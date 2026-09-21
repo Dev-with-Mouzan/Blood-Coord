@@ -20,6 +20,5 @@ class UrgencyLevel(str, Enum):
 
 class BloodRequestStatus(str, Enum):
     PENDING = "PENDING"
-    MATCHING = "MATCHING"
     FULFILLED = "FULFILLED"
     CLOSED = "CLOSED"

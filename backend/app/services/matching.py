@@ -31,10 +31,10 @@ def find_matching_donors(db: Session, blood_request: BloodRequest) -> list[Donor
 
     query = db.query(Donor).filter(
         Donor.blood_group.in_(compatible_groups),
-        Donor.eligible_status == True,  # noqa: E712
-        Donor.available_to_donate == True,  # noqa: E712
+        Donor.eligible_status.is_(True),
+        Donor.available_to_donate.is_(True),
         or_(
-            Donor.last_donation_date == None,  # noqa: E711  never donated
+            Donor.last_donation_date.is_(None),  # never donated
             Donor.last_donation_date <= cooldown_cutoff,
         ),
     )

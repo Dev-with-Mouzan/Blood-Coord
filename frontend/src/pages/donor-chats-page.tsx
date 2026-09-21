@@ -9,7 +9,7 @@ import { ChatCircleDots, User } from "@phosphor-icons/react";
 
 interface ChatThread {
   public_id: string;
-  donor_name: string;
+  participant_name: string;
   donor_blood_group: string;
   last_message: string;
   last_message_time: string;
@@ -24,6 +24,7 @@ export default function DonorChatsPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    const controller = new AbortController();
     const token = getToken("donor");
     if (!token) {
       navigate("/login");
@@ -32,7 +33,7 @@ export default function DonorChatsPage() {
 
     (async () => {
       try {
-        const data = await api.get<ChatThread[]>("/chat/threads", token);
+        const data = await api.get<ChatThread[]>("/chat/threads", token, controller.signal);
         setThreads(Array.isArray(data) ? data : []);
       } catch {
         setThreads([]);
@@ -40,6 +41,8 @@ export default function DonorChatsPage() {
         setLoading(false);
       }
     })();
+
+    return () => controller.abort();
   }, [navigate]);
 
   return (
@@ -92,7 +95,7 @@ export default function DonorChatsPage() {
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-2">
                               <p className="text-sm font-semibold text-ink-900">
-                                {thread.donor_name}
+                                {thread.participant_name}
                               </p>
                             </div>
                             <p className="mt-0.5 text-xs text-ink-500 truncate">

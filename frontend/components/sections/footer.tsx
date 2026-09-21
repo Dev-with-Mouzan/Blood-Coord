@@ -1,14 +1,14 @@
 import { Link } from "react-router-dom";
 import { Drop } from "@phosphor-icons/react";
+import { useAuth } from "@/components/auth/auth-context";
 
-const columns = [
+const baseColumns = [
   {
     heading: "Platform",
     links: [
       { label: "For donors", href: "/signup-donor" },
       { label: "For requesters", href: "/signup-requester" },
       { label: "Browse requests", href: "/search" },
-      { label: "Sign in", href: "/login" },
     ],
   },
   {
@@ -30,6 +30,17 @@ const columns = [
 ];
 
 export function Footer() {
+  const { role } = useAuth();
+
+  const authLink = role
+    ? { label: "Sign out", href: "/login" }
+    : { label: "Sign in", href: "/login" };
+
+  const columns = baseColumns.map((col) =>
+    col.heading === "Platform"
+      ? { ...col, links: [...col.links, authLink] }
+      : col
+  );
   return (
     <footer className="border-t border-ink-900/10 bg-bone-50">
       <div className="container-shell py-16 md:py-20">

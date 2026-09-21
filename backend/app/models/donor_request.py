@@ -1,34 +1,28 @@
-import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import Column, DateTime, ForeignKey, Integer, String, UniqueConstraint
-from sqlalchemy.dialects.postgresql import UUID as PG_UUID
+from sqlalchemy import CheckConstraint, Column, DateTime, ForeignKey, Integer, String, UniqueConstraint
 from sqlalchemy.orm import relationship
-from sqlalchemy import String as GenericString
 
-from app.core.database import Base, engine
-
-
-def _uuid_column():
-    if engine.dialect.name == "postgresql":
-        return Column(PG_UUID(as_uuid=True), unique=True, default=uuid.uuid4, index=True)
-    return Column(GenericString(36), unique=True, default=lambda: str(uuid.uuid4()), index=True)
+from app.core.database import Base
+from app.core.utils import uuid_column
 
 
 class DonorRequest(Base):
     __tablename__ = "donor_requests"
     __table_args__ = (
         UniqueConstraint("donor_id", "blood_request_id", name="uq_donor_blood_request"),
+        CheckConstraint("status IN ('PENDING', 'ACCEPTED', 'REJECTED', 'COMPLETED')", name="ck_donor_request_status"),
     )
 
     id = Column(Integer, primary_key=True, index=True)
-    public_id = _uuid_column()
+    public_id = uuid_column()
 
     blood_request_id = Column(Integer, ForeignKey("blood_requests.id"), nullable=False, index=True)
     requester_id = Column(Integer, ForeignKey("requesters.id"), nullable=False, index=True)
     donor_id = Column(Integer, ForeignKey("donors.id"), nullable=False, index=True)
 
     status = Column(String, nullable=False, default="PENDING", index=True)  # PENDING | ACCEPTED | REJECTED
+    completed_at = Column(DateTime, nullable=True)
 
     created_at = Column(DateTime, nullable=False, default=lambda: datetime.now(timezone.utc), index=True)
     updated_at = Column(
