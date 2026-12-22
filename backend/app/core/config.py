@@ -21,6 +21,15 @@ class Settings(BaseSettings):
     ]
     COOKIE_SECURE: bool = False  # Set True in production (HTTPS)
     COOKIE_DOMAIN: str | None = None
+    SMTP_HOST: str = ""
+    SMTP_PORT: int = 587
+    SMTP_USERNAME: str = ""
+    SMTP_PASSWORD: str = ""
+    SMTP_FROM_EMAIL: str = ""
+    SMTP_FROM_NAME: str = "BloodCoord"
+    SMTP_USE_TLS: bool = True
+    SMTP_USE_SSL: bool = False
+    EMAIL_LOG_TO_TERMINAL: bool = True
 
     model_config = SettingsConfigDict(
         env_file=(BASE_DIR / ".env", ".env"),

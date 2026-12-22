@@ -10,7 +10,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 
 from app.api.v1.router import api_router
 from app.core.config import settings
-from app.core.database import Base, engine
+from app.core.database import Base, engine, ensure_email_auth_schema
 from app.models import donor  # noqa: F401
 from app.models import requester
 from app.models import blood_request
@@ -27,6 +27,7 @@ logger = logging.getLogger(__name__)
 
 # For the prototype we create tables directly on startup.
 # In production, use `alembic upgrade head` instead.
+ensure_email_auth_schema()
 Base.metadata.create_all(bind=engine)
 
 app = FastAPI(title="Blood Coord API", version="0.1.0")

@@ -1,10 +1,9 @@
 # SQLAlchemy engine/session with retry logic
 
-import time
 import logging
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker, declarative_base
-from sqlalchemy.exc import OperationalError, DBAPIError, InterfaceError
+from sqlalchemy import inspect, text
 
 from app.core.config import settings
 
@@ -31,30 +30,42 @@ SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 Base = declarative_base()
 
-MAX_RETRIES = 3
-RETRY_DELAY = 0.5
-
-
 def get_db():
-    """Database session dependency with retry on transient connection failures."""
-    for attempt in range(MAX_RETRIES):
-        db = SessionLocal()
-        try:
-            yield db
-            return
-        except (OperationalError, DBAPIError, InterfaceError) as e:
-            db.close()
-            if attempt < MAX_RETRIES - 1:
-                delay = RETRY_DELAY * (2 ** attempt)
-                logger.warning(
-                    "DB connection error (attempt %d/%d), retrying in %.1fs: %s",
-                    attempt + 1, MAX_RETRIES, delay, e,
-                )
-                time.sleep(delay)
-            else:
-                raise
-        finally:
-            try:
-                db.close()
-            except Exception:
-                pass
+    """Provide a SQLAlchemy session and always release it cleanly."""
+    db = SessionLocal()
+    try:
+        yield db
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()
+
+
+def ensure_email_auth_schema() -> None:
+    """Migrate legacy SQLite phone auth columns before app startup queries run."""
+    if engine.dialect.name != "sqlite":
+        return
+
+    inspector = inspect(engine)
+    table_columns = {
+        table: {column["name"] for column in inspector.get_columns(table)}
+        for table in ("donors", "requesters", "verification_codes")
+        if inspector.has_table(table)
+    }
+
+    renames = (
+        ("donors", "phone_number", "email"),
+        ("donors", "phone_verified", "email_verified"),
+        ("requesters", "phone_number", "email"),
+        ("requesters", "phone_verified", "email_verified"),
+        ("verification_codes", "phone_number", "email"),
+    )
+
+    with engine.begin() as connection:
+        for table, old_name, new_name in renames:
+            columns = table_columns.get(table, set())
+            if old_name in columns and new_name not in columns:
+                connection.execute(text(
+                    f'ALTER TABLE "{table}" RENAME COLUMN "{old_name}" TO "{new_name}"'
+                ))

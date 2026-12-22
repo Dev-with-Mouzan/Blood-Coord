@@ -5,11 +5,16 @@ from typing import Optional
 
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from app.core.phone import PHONE_REGEX, normalize_phone
+from app.core.validation import (
+    GMAIL_PATTERN,
+    normalize_gmail,
+    validate_password_strength,
+)
 from app.schemas.enums import BloodGroup
-from app.schemas.token import Token
+
+EMAIL_PATTERN = GMAIL_PATTERN
 
 
 class DonorSignup(BaseModel):
@@ -17,22 +22,34 @@ class DonorSignup(BaseModel):
     age: int = Field(..., ge=18, le=65)
     gender: str = Field(..., min_length=1, max_length=20)
     blood_group: BloodGroup
-    phone_number: str = Field(..., pattern=PHONE_REGEX)
+    email: str
     address: str = Field(..., min_length=3, max_length=255)
-    password: str = Field(..., min_length=8, max_length=72)
+    password: str = Field(..., max_length=72)
+    confirm_password: str = Field(..., max_length=72)
     weight: Optional[float] = Field(None, ge=30.0, le=300.0)
     health_status: Optional[str] = Field(None, max_length=255)
     last_donation_date: Optional[date] = None
 
+    @field_validator("email")
+    @classmethod
+    def validate_email(cls, value: str) -> str:
+        return normalize_gmail(value)
+
+    @field_validator("password")
+    @classmethod
+    def validate_password(cls, value: str) -> str:
+        return validate_password_strength(value)
+
+    @model_validator(mode="after")
+    def passwords_match(self) -> "DonorSignup":
+        if self.password != self.confirm_password:
+            raise ValueError("Password and confirm password do not match")
+        return self
+
 
 class DonorLogin(BaseModel):
-    phone_number: str
+    email: str
     password: str = Field(..., min_length=1)
-
-    @field_validator("phone_number")
-    @classmethod
-    def _normalize_phone(cls, v: str) -> str:
-        return normalize_phone(v)
 
 
 class DonorOut(BaseModel):
@@ -49,12 +66,9 @@ class DonorOut(BaseModel):
     last_donation_date: Optional[date] = None
     eligible_status: bool
     available_to_donate: bool
-    phone_verified: bool
-    # NOTE: phone_number is deliberately excluded from DonorOut —
-    # never expose it through general read endpoints.
+    email_verified: bool
 
 
 class SignupResponse(BaseModel):
     donor: DonorOut
     message: str
-    verify_code: str

@@ -20,7 +20,7 @@ const RequesterProfilePage = lazy(() => import("./pages/requester-profile-page")
 const RequesterRequestsPage = lazy(() => import("./pages/requester-requests-page"));
 const RequesterChatsPage = lazy(() => import("./pages/requester-chats-page"));
 const SearchPage = lazy(() => import("./pages/search-page"));
-const VerifyPhonePage = lazy(() => import("./pages/verify-phone-page"));
+const VerifyEmailPage = lazy(() => import("./pages/verify-email-page"));
 const ChatPage = lazy(() => import("./pages/chat-page"));
 
 function ProtectedRoute({ allowedRole }: { allowedRole: "donor" | "requester" }) {
@@ -95,7 +95,7 @@ function DashboardRedirect() {
   return <Navigate to="/dashboard/donor" replace />;
 }
 
-const HIDE_FOOTER_PATHS = ["/chat", "/login", "/signup", "/forgot-password", "/dashboard"];
+const HIDE_FOOTER_PATHS = ["/chat", "/login", "/signup", "/verify-email", "/forgot-password", "/dashboard"];
 
 export function App() {
   const { pathname } = useLocation();
@@ -113,7 +113,7 @@ export function App() {
             <Route path="/signup" element={<SignupPage />} />
             <Route path="/signup-donor" element={<Navigate to="/signup?role=donor" replace />} />
             <Route path="/signup-requester" element={<Navigate to="/signup?role=requester" replace />} />
-            <Route path="/verify-phone" element={<VerifyPhonePage />} />
+            <Route path="/verify-email" element={<VerifyEmailPage />} />
 
             <Route path="/dashboard" element={<DashboardRedirect />} />
             <Route path="/dashboard/donor" element={<ProtectedRoute allowedRole="donor" />}>

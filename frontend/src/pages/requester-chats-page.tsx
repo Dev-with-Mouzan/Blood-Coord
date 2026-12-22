@@ -4,7 +4,6 @@ import { useAuth } from "@/components/auth/auth-context";
 import { AuthGate } from "@/components/auth/auth-gate";
 import { RequesterNavbar } from "@/components/ui/requester-navbar";
 import { api } from "@/lib/api";
-import { getToken } from "@/lib/auth-client";
 import { ChatCircleDots, Drop } from "@phosphor-icons/react";
 
 interface ChatThread {
@@ -24,16 +23,12 @@ export default function RequesterChatsPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    if (!requester) return;
     const controller = new AbortController();
-    const token = getToken("requester");
-    if (!token) {
-      navigate("/login");
-      return;
-    }
 
     (async () => {
       try {
-        const data = await api.get<ChatThread[]>("/chat/threads", token, controller.signal);
+        const data = await api.get<ChatThread[]>("/chat/threads", controller.signal);
         setThreads(Array.isArray(data) ? data : []);
       } catch {
         setThreads([]);
@@ -43,7 +38,7 @@ export default function RequesterChatsPage() {
     })();
 
     return () => controller.abort();
-  }, [navigate]);
+  }, [requester]);
 
   return (
     <AuthGate>

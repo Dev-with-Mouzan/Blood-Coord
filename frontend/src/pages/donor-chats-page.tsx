@@ -4,7 +4,6 @@ import { useAuth } from "@/components/auth/auth-context";
 import { AuthGate } from "@/components/auth/auth-gate";
 import { DonorNavbar } from "@/components/ui/donor-navbar";
 import { api } from "@/lib/api";
-import { getToken } from "@/lib/auth-client";
 import { ChatCircleDots, User } from "@phosphor-icons/react";
 
 interface ChatThread {
@@ -24,16 +23,12 @@ export default function DonorChatsPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    if (!donor) return;
     const controller = new AbortController();
-    const token = getToken("donor");
-    if (!token) {
-      navigate("/login");
-      return;
-    }
 
     (async () => {
       try {
-        const data = await api.get<ChatThread[]>("/chat/threads", token, controller.signal);
+        const data = await api.get<ChatThread[]>("/chat/threads", controller.signal);
         setThreads(Array.isArray(data) ? data : []);
       } catch {
         setThreads([]);
@@ -43,7 +38,7 @@ export default function DonorChatsPage() {
     })();
 
     return () => controller.abort();
-  }, [navigate]);
+  }, [donor]);
 
   return (
     <AuthGate>

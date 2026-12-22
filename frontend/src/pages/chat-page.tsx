@@ -8,7 +8,6 @@ import {
 import { useAuth } from "@/components/auth/auth-context";
 import { AuthGate } from "@/components/auth/auth-gate";
 import { api } from "@/lib/api";
-import { getToken } from "@/lib/auth-client";
 
 interface Message {
   sender_role: string;
@@ -36,11 +35,11 @@ export default function ChatPage() {
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    const token = getToken(role ?? "donor");
-    if (!token || !chatId) {
+    if (!chatId) {
       navigate("/login");
       return;
     }
+    if (!role) return;
 
     const controller = new AbortController();
 
@@ -49,7 +48,6 @@ export default function ChatPage() {
         try {
           const data = await api.get<Message[]>(
             `/chat/threads/${chatId}/messages`,
-            token,
             controller.signal
           );
           setMessages(data);
@@ -63,14 +61,12 @@ export default function ChatPage() {
         const thread = await api.post<Thread>(
           "/chat/threads",
           { request_public_id: chatId },
-          token,
           controller.signal
         );
         setThreadId(thread.public_id);
 
         const data = await api.get<Message[]>(
           `/chat/threads/${thread.public_id}/messages`,
-          token,
           controller.signal
         );
         setMessages(data);
@@ -90,17 +86,13 @@ export default function ChatPage() {
 
   async function handleSend(e: React.FormEvent) {
     e.preventDefault();
-    if (!newMessage.trim() || sending || !threadId) return;
-
-    const token = getToken(role ?? "donor");
-    if (!token) return;
+    if (!newMessage.trim() || sending || !threadId || !role) return;
 
     setSending(true);
     try {
       const msg = await api.post<Message>(
         `/chat/threads/${threadId}/messages`,
-        { content: newMessage.trim() },
-        token
+        { content: newMessage.trim() }
       );
       if (msg) {
         setMessages((prev) => [...prev, msg]);

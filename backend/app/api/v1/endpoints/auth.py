@@ -1,15 +1,22 @@
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from fastapi.security import OAuth2PasswordRequestForm
-from pydantic import BaseModel
-from sqlalchemy.orm import Session
 import hmac
 import logging
 import secrets
-from datetime import datetime, timedelta, timezone
+import smtplib
+from datetime import timedelta, timezone
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi.security import OAuth2PasswordRequestForm
+from pydantic import BaseModel, field_validator
+from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.core.validation import (
+    EMAIL_ERROR,
+    normalize_gmail,
+    validate_password_strength,
+)
 from app.core.database import get_db
-from app.core.phone import normalize_phone, phone_variants
+from app.core.email import send_otp_email
 from app.core.security import (
     blacklist_token,
     create_access_token,
@@ -18,94 +25,118 @@ from app.core.security import (
     hash_password,
     verify_password,
 )
-from app.crud.donor import create_donor, get_donor_by_phone
+from app.core.utils import utcnow_naive
+from app.crud.donor import create_donor, get_donor_by_email
 from app.models.verification_code import VerificationCode
 from app.rate_limit import check_rate_limit, reset_rate_limit
-from app.schemas.donor import DonorOut, DonorSignup, SignupResponse
-from app.schemas.token import Token
+from app.schemas.donor import DonorSignup, SignupResponse
 
 logger = logging.getLogger(__name__)
-
 router = APIRouter(prefix="/auth", tags=["donor-auth"])
+OTP_MAX_ATTEMPTS = 10
 
 
-class ForgotPasswordRequest(BaseModel):
-    phone_number: str
+def _check_otp_rate_limit(request: Request, email: str) -> None:
+    ip = request.client.host if request.client else "unknown"
+    check_rate_limit(f"otp:{ip}:{email}", max_attempts=OTP_MAX_ATTEMPTS)
+
+
+class EmailRequest(BaseModel):
+    email: str
+
+    @field_validator("email")
+    @classmethod
+    def validate_email(cls, value: str) -> str:
+        return normalize_gmail(value)
 
 
 class VerifyCodeRequest(BaseModel):
-    phone_number: str
+    email: str
     code: str
+
+    @field_validator("email")
+    @classmethod
+    def validate_email(cls, value: str) -> str:
+        return normalize_gmail(value)
 
 
 class ResetPasswordRequest(BaseModel):
-    phone_number: str
+    email: str
     code: str
     new_password: str
 
+    @field_validator("email")
+    @classmethod
+    def validate_email(cls, value: str) -> str:
+        return normalize_gmail(value)
 
-def _store_code(db: Session, phone: str, code: str, purpose: str, role: str = "donor", ttl_minutes: int = 10) -> None:
+
+def _normalize_login_email(email: str) -> str:
+    try:
+        return normalize_gmail(email)
+    except ValueError:
+        raise HTTPException(status_code=400, detail=EMAIL_ERROR)
+
+
+def _send_code(email: str, code: str, purpose: str) -> None:
+    try:
+        send_otp_email(email, code, purpose)
+    except (smtplib.SMTPException, OSError):
+        logger.exception("Failed to send verification email to %s", email)
+        raise HTTPException(status_code=503, detail="Could not send verification email. Please try again.")
+
+
+def _generate_code() -> str:
+    return f"{secrets.randbelow(1_000_000):06d}"
+
+
+def _store_code(db: Session, email: str, code: str, purpose: str, ttl_minutes: int = 10) -> None:
     db.query(VerificationCode).filter(
-        VerificationCode.phone_number == phone,
+        VerificationCode.email == email,
         VerificationCode.purpose == purpose,
-        VerificationCode.role == role,
+        VerificationCode.role == "donor",
     ).delete()
-    entry = VerificationCode(
-        phone_number=phone,
+    db.add(VerificationCode(
+        email=email,
         code=code,
         purpose=purpose,
-        role=role,
-        expires_at=datetime.now(timezone.utc) + timedelta(minutes=ttl_minutes),
-    )
-    db.add(entry)
+        role="donor",
+        expires_at=utcnow_naive() + timedelta(minutes=ttl_minutes),
+    ))
     db.commit()
 
 
-def _verify_code(db: Session, phone: str, code: str, purpose: str, role: str = "donor") -> bool:
-    entry = (
-        db.query(VerificationCode)
-        .filter(
-            VerificationCode.phone_number == phone,
-            VerificationCode.purpose == purpose,
-            VerificationCode.role == role,
-            VerificationCode.used == False,
-        )
-        .order_by(VerificationCode.created_at.desc())
-        .first()
-    )
+def _verify_code(db: Session, email: str, code: str, purpose: str, consume: bool = True) -> bool:
+    entry = db.query(VerificationCode).filter(
+        VerificationCode.email == email,
+        VerificationCode.purpose == purpose,
+        VerificationCode.role == "donor",
+        VerificationCode.used == False,
+    ).order_by(VerificationCode.created_at.desc()).first()
     if not entry:
         return False
-    if datetime.now(timezone.utc) > entry.expires_at.astimezone(timezone.utc):
+    expires_at = entry.expires_at
+    if expires_at.tzinfo is not None:
+        expires_at = expires_at.astimezone(timezone.utc).replace(tzinfo=None)
+    if utcnow_naive() > expires_at:
         db.delete(entry)
         db.commit()
         return False
     if not hmac.compare_digest(entry.code, code):
         return False
-    entry.used = True
-    db.commit()
+    if consume:
+        entry.used = True
+        db.commit()
     return True
 
 
 def _set_auth_cookies(response: Response, access_token: str, refresh_token: str) -> None:
-    response.set_cookie(
-        key="access_token",
-        value=access_token,
-        httponly=True,
-        secure=settings.COOKIE_SECURE,
-        samesite="lax",
-        max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
-        domain=settings.COOKIE_DOMAIN,
-    )
-    response.set_cookie(
-        key="refresh_token",
-        value=refresh_token,
-        httponly=True,
-        secure=settings.COOKIE_SECURE,
-        samesite="lax",
-        max_age=settings.REFRESH_TOKEN_EXPIRE_MINUTES * 60,
-        domain=settings.COOKIE_DOMAIN,
-        path="/api/v1/auth/refresh",
-    )
+    response.set_cookie("access_token", access_token, httponly=True, secure=settings.COOKIE_SECURE,
+                        samesite="lax", max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+                        domain=settings.COOKIE_DOMAIN)
+    response.set_cookie("refresh_token", refresh_token, httponly=True, secure=settings.COOKIE_SECURE,
+                        samesite="lax", max_age=settings.REFRESH_TOKEN_EXPIRE_MINUTES * 60,
+                        domain=settings.COOKIE_DOMAIN, path="/api/v1/auth/refresh")
 
 
 def _clear_auth_cookies(response: Response) -> None:
@@ -115,60 +146,35 @@ def _clear_auth_cookies(response: Response) -> None:
 
 @router.post("/signup", response_model=SignupResponse, status_code=status.HTTP_201_CREATED)
 def signup_donor(request: Request, donor_in: DonorSignup, db: Session = Depends(get_db)):
-    logger.info("[DONOR SIGNUP] Phone: %s, Name: %s", donor_in.phone_number, donor_in.name)
-    # Rate limit by both IP and phone to prevent abuse
-    client_ip = request.client.host if request.client else "unknown"
-    check_rate_limit(client_ip)
-    check_rate_limit(f"signup:{donor_in.phone_number}")
-    if get_donor_by_phone(db, donor_in.phone_number):
-        logger.info("[DONOR SIGNUP] Phone already exists: %s", donor_in.phone_number)
+    email = donor_in.email.strip().lower()
+    _check_otp_rate_limit(request, email)
+    if get_donor_by_email(db, email):
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="A donor with this phone number already exists.",
+            status_code=400,
+            detail="Unable to complete registration. Please check your details and try again.",
         )
     donor = create_donor(db, donor_in)
-
-    phone = normalize_phone(donor_in.phone_number)
-    code = f"{secrets.randbelow(1_000_000):06d}"
-    _store_code(db, phone, code, "signup", role="donor")
-    logger.info("[DONOR SIGNUP] Verification code generated for %s", phone)
-
-    return {
-        "donor": donor,
-        "message": "Signup successful. Please verify your phone.",
-        "verify_code": code,  # TODO: Remove in production — send via SMS only
-    }
+    code = _generate_code()
+    _store_code(db, email, code, "signup")
+    _send_code(email, code, "signup")
+    return {"donor": donor, "message": "Signup successful. Please verify your email."}
 
 
 @router.post("/login")
-def login(
-    request: Request,
-    response: Response,
-    form_data: OAuth2PasswordRequestForm = Depends(),
-    db: Session = Depends(get_db),
-):
+def login(request: Request, response: Response, form_data: OAuth2PasswordRequestForm = Depends(),
+          db: Session = Depends(get_db)):
     client_ip = request.client.host if request.client else "unknown"
-    check_rate_limit(client_ip)
-
-    donor = None
-    for candidate in phone_variants(form_data.username):
-        donor = get_donor_by_phone(db, candidate)
-        if donor:
-            break
-    if donor is None:
-        donor = get_donor_by_phone(db, normalize_phone(form_data.username))
+    check_rate_limit(f"login:{client_ip}")
+    donor = get_donor_by_email(db, _normalize_login_email(form_data.username))
     if not donor or not verify_password(form_data.password, donor.hashed_password):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Incorrect phone number or password",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-    reset_rate_limit(client_ip)
-
+        raise HTTPException(status_code=401, detail="Incorrect email or password",
+                            headers={"WWW-Authenticate": "Bearer"})
+    if not donor.email_verified:
+        raise HTTPException(status_code=403, detail="Email verification required. Please verify your email before signing in.")
+    reset_rate_limit(f"login:{client_ip}")
     token_data = {"sub": str(donor.public_id), "role": "donor"}
     access_token = create_access_token(data=token_data)
     refresh_token = create_refresh_token(data=token_data)
-
     _set_auth_cookies(response, access_token, refresh_token)
     return {"access_token": access_token, "token_type": "bearer"}
 
@@ -177,31 +183,19 @@ def login(
 def refresh_token(request: Request, response: Response, db: Session = Depends(get_db)):
     refresh = request.cookies.get("refresh_token")
     if not refresh:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Refresh token not found",
-        )
-
+        raise HTTPException(status_code=401, detail="Refresh token not found")
     payload = decode_refresh_token(refresh)
     if payload is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid or expired refresh token",
-        )
-
+        raise HTTPException(status_code=401, detail="Invalid or expired refresh token")
     from app.crud.donor import get_donor_by_public_id
     donor = get_donor_by_public_id(db, payload.get("sub"))
     if not donor:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Donor not found")
-
+        raise HTTPException(status_code=401, detail="Donor not found")
     blacklist_token(refresh)
-
     token_data = {"sub": str(donor.public_id), "role": "donor"}
-    new_access = create_access_token(data=token_data)
-    new_refresh = create_refresh_token(data=token_data)
-
-    _set_auth_cookies(response, new_access, new_refresh)
-    return {"access_token": new_access, "token_type": "bearer"}
+    access = create_access_token(data=token_data)
+    _set_auth_cookies(response, access, create_refresh_token(data=token_data))
+    return {"access_token": access, "token_type": "bearer"}
 
 
 @router.post("/logout")
@@ -214,95 +208,64 @@ def logout(request: Request, response: Response):
 
 
 @router.post("/forgot-password")
-def forgot_password(req: ForgotPasswordRequest, request: Request, db: Session = Depends(get_db)):
-    client_ip = request.client.host if request.client else "unknown"
-    check_rate_limit(client_ip)
+def forgot_password(req: EmailRequest, request: Request, db: Session = Depends(get_db)):
+    email = req.email.strip().lower()
+    _check_otp_rate_limit(request, email)
+    if not get_donor_by_email(db, email):
+        raise HTTPException(status_code=404, detail="No account found with this email.")
+    code = _generate_code()
+    _store_code(db, email, code, "reset")
+    _send_code(email, code, "reset")
+    return {"message": "A verification code has been sent to your email."}
 
-    phone = normalize_phone(req.phone_number)
-    donor = None
-    for candidate in phone_variants(req.phone_number):
-        donor = get_donor_by_phone(db, candidate)
-        if donor:
-            break
-    if donor is None:
-        donor = get_donor_by_phone(db, phone)
 
-    if not donor:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="No account found with this phone number.",
-        )
-
-    code = f"{secrets.randbelow(900000) + 100000}"
-    _store_code(db, phone, code, "reset", role="donor")
-    logger.info("[DONOR RESET] Code generated for %s", phone)
-    return {"message": "Reset code sent to your phone."}
+@router.post("/resend-otp")
+def resend_otp(req: EmailRequest, request: Request, db: Session = Depends(get_db)):
+    email = req.email.strip().lower()
+    _check_otp_rate_limit(request, email)
+    if not get_donor_by_email(db, email):
+        raise HTTPException(status_code=404, detail="No account found with this email.")
+    code = _generate_code()
+    _store_code(db, email, code, "signup")
+    _send_code(email, code, "signup")
+    return {"message": "A new verification code has been sent to your email."}
 
 
 @router.post("/verify-reset-code")
 def verify_reset_code(req: VerifyCodeRequest, request: Request, db: Session = Depends(get_db)):
-    client_ip = request.client.host if request.client else "unknown"
-    check_rate_limit(client_ip)
-
-    phone = normalize_phone(req.phone_number)
-    if not _verify_code(db, phone, req.code, "reset", role="donor"):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid or expired code.",
-        )
+    email = req.email.strip().lower()
+    _check_otp_rate_limit(request, email)
+    if not _verify_code(db, email, req.code.strip(), "reset", consume=False):
+        raise HTTPException(status_code=400, detail="Invalid or expired code.")
     return {"message": "Code verified. You may now reset your password."}
 
 
 @router.post("/reset-password")
 def reset_password(req: ResetPasswordRequest, request: Request, db: Session = Depends(get_db)):
-    client_ip = request.client.host if request.client else "unknown"
-    check_rate_limit(client_ip)
-
-    pw = req.new_password
-    if len(pw) < 8 or not any(c.isupper() for c in pw) or not any(c.islower() for c in pw) or not any(c.isdigit() for c in pw):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Password must be at least 8 characters with 1 uppercase, 1 lowercase, and 1 digit.",
-        )
-
-    phone = normalize_phone(req.phone_number)
-    if not _verify_code(db, phone, req.code, "reset", role="donor"):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid or expired code.",
-        )
-
-    donor = None
-    for candidate in phone_variants(req.phone_number):
-        donor = get_donor_by_phone(db, candidate)
-        if donor:
-            break
-    if donor is None:
-        donor = get_donor_by_phone(db, phone)
+    email = req.email.strip().lower()
+    _check_otp_rate_limit(request, email)
+    try:
+        validate_password_strength(req.new_password)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    if not _verify_code(db, email, req.code.strip(), "reset"):
+        raise HTTPException(status_code=400, detail="Invalid or expired code.")
+    donor = get_donor_by_email(db, email)
     if not donor:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid or expired code.",
-        )
-
-    donor.hashed_password = hash_password(pw)
+        raise HTTPException(status_code=400, detail="Invalid or expired code.")
+    donor.hashed_password = hash_password(req.new_password)
     db.commit()
     return {"message": "Password reset successfully. You can now log in."}
 
 
-@router.post("/verify-phone")
-def verify_phone(payload: VerifyCodeRequest, db: Session = Depends(get_db)):
-    phone = normalize_phone(payload.phone_number)
-    if not _verify_code(db, phone, payload.code, "signup", role="donor"):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid or expired verification code.",
-        )
-
-    donor = get_donor_by_phone(db, phone)
+@router.post("/verify-email")
+def verify_email(payload: VerifyCodeRequest, db: Session = Depends(get_db)):
+    email = payload.email.strip().lower()
+    donor = get_donor_by_email(db, email)
     if not donor:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Donor not found.")
-    donor.phone_verified = True
+        raise HTTPException(status_code=404, detail="Donor not found.")
+    if not _verify_code(db, email, payload.code.strip(), "signup"):
+        raise HTTPException(status_code=400, detail="Invalid or expired verification code.")
+    donor.email_verified = True
     db.commit()
-
-    return {"message": "Phone verified successfully."}
+    return {"message": "Email verified successfully."}

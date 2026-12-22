@@ -18,7 +18,7 @@ class Donor(Base):
     gender = Column(String, nullable=False)
     blood_group = Column(String, nullable=False, index=True)
 
-    phone_number = Column(String, unique=True, nullable=False, index=True)
+    email = Column(String, unique=True, nullable=False, index=True)
     address = Column(String, nullable=False)
 
     hashed_password = Column(String, nullable=False)
@@ -29,4 +29,4 @@ class Donor(Base):
 
     available_to_donate = Column(Boolean, default=True)
     eligible_status = Column(Boolean, default=True)
-    phone_verified = Column(Boolean, default=False)
+    email_verified = Column(Boolean, default=False)

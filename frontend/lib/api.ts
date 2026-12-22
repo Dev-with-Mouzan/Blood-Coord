@@ -31,7 +31,6 @@ export class TimeoutError extends Error {
 
 type Options = Omit<RequestInit, "body"> & {
   body?: unknown;
-  token?: string | null;  // Kept for backward compatibility, ignored for cookie-based auth
 };
 
 function isFormEncoded(body: unknown): body is URLSearchParams {
@@ -50,7 +49,7 @@ function getCsrfToken(): string {
 
 export async function apiRequest<T>(
   path: string,
-  { body, token, headers, signal, ...rest }: Options = {}
+  { body, headers, signal, ...rest }: Options = {}
 ): Promise<T> {
   const finalHeaders: Record<string, string> = {
     Accept: "application/json",
@@ -174,15 +173,15 @@ export async function apiRequest<T>(
 }
 
 export const api = {
-  get: <T>(path: string, token?: string | null, signal?: AbortSignal) =>
-    apiRequest<T>(path, { method: "GET", token, signal }),
+  get: <T>(path: string, signal?: AbortSignal) =>
+    apiRequest<T>(path, { method: "GET", signal }),
 
-  post: <T>(path: string, body?: unknown, token?: string | null, signal?: AbortSignal) =>
-    apiRequest<T>(path, { method: "POST", body, token, signal }),
+  post: <T>(path: string, body?: unknown, signal?: AbortSignal) =>
+    apiRequest<T>(path, { method: "POST", body, signal }),
 
-  patch: <T>(path: string, body?: unknown, token?: string | null, signal?: AbortSignal) =>
-    apiRequest<T>(path, { method: "PATCH", body, token, signal }),
+  patch: <T>(path: string, body?: unknown, signal?: AbortSignal) =>
+    apiRequest<T>(path, { method: "PATCH", body, signal }),
 
-  delete: <T>(path: string, token?: string | null, signal?: AbortSignal) =>
-    apiRequest<T>(path, { method: "DELETE", token, signal }),
+  delete: <T>(path: string, signal?: AbortSignal) =>
+    apiRequest<T>(path, { method: "DELETE", signal }),
 };

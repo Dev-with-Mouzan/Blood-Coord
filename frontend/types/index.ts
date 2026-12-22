@@ -17,9 +17,10 @@ export interface DonorSignup {
   age: number;
   gender: string;
   blood_group: BloodGroup;
-  phone_number: string;
+  email: string;
   address: string;
   password: string;
+  confirm_password: string;
   weight?: number;
   health_status?: string;
   last_donation_date?: string | null;
@@ -41,16 +42,17 @@ export interface DonorProfile {
 
 export interface RequesterSignup {
   name: string;
-  phone_number: string;
+  email: string;
   address: string;
   password: string;
+  confirm_password: string;
 }
 
 export interface RequesterProfile {
   public_id: string;
   name: string;
   address: string;
-  phone_verified: boolean;
+  email_verified: boolean;
 }
 
 export interface BloodRequestCreate {
