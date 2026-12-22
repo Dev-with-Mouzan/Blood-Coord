@@ -20,6 +20,7 @@ import {
 export default function DonorRequestsPage() {
   const { user } = useAuth();
   const donor = user && "blood_group" in user ? (user as DonorProfile) : null;
+  const [refreshKey, setRefreshKey] = useState(0);
 
   return (
     <AuthGate>
@@ -59,8 +60,8 @@ export default function DonorRequestsPage() {
                 </div>
               </header>
 
-              <IncomingRequestsList />
-              <AcceptedRequestsList />
+              <IncomingRequestsList onResponded={() => setRefreshKey((k) => k + 1)} />
+              <AcceptedRequestsList refreshKey={refreshKey} />
             </div>
           )}
         </main>
@@ -169,7 +170,7 @@ function EmptyState({
   );
 }
 
-function IncomingRequestsList() {
+function IncomingRequestsList({ onResponded }: { onResponded: () => void }) {
   const [requests, setRequests] = useState<DonorRequest[]>([]);
   const [loading, setLoading] = useState(true);
   const [acceptingId, setAcceptingId] = useState<string | null>(null);
@@ -195,7 +196,8 @@ function IncomingRequestsList() {
     setAcceptingId(publicId);
     try {
       await requestsApi.acceptRequest(publicId);
-      load();
+      await load();
+      onResponded();
     } catch {
       // handle silently
     } finally {
@@ -326,7 +328,7 @@ function IncomingRequestsList() {
   );
 }
 
-function AcceptedRequestsList() {
+function AcceptedRequestsList({ refreshKey }: { refreshKey: number }) {
   const navigate = useNavigate();
   const [requests, setRequests] = useState<DonorRequest[]>([]);
   const [loading, setLoading] = useState(true);
@@ -345,14 +347,14 @@ function AcceptedRequestsList() {
     const controller = new AbortController();
     load(controller.signal);
     return () => controller.abort();
-  }, [load]);
+  }, [load, refreshKey]);
 
   return (
     <section>
       <SectionHeading
-        step="02 / Active"
-        title="Accepted requests"
-        description="Chat with requesters whose requests you accepted"
+        step="02 / Pending Discussions"
+        title="Active donation sessions"
+        description="Requesters you are currently talking with to coordinate whether and when to donate"
         count={loading ? undefined : requests.length}
       />
       <div className="grid gap-4">

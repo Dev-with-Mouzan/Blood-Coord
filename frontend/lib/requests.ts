@@ -18,22 +18,21 @@ export interface AvailableDonorsResponse {
 
 export const requestsApi = {
   async create(data: BloodRequestCreate, signal?: AbortSignal): Promise<BloodRequest> {
-    return api.post<BloodRequest>("/requests", data, undefined, signal);
+    return api.post<BloodRequest>("/requests", data, signal);
   },
 
   async listMine(signal?: AbortSignal): Promise<BloodRequest[]> {
-    return api.get<BloodRequest[]>("/requests/me", undefined, signal);
+    return api.get<BloodRequest[]>("/requests/me", signal);
   },
 
   async getAvailableDonors(requestPublicId: string, signal?: AbortSignal): Promise<AvailableDonorsResponse> {
-    return api.get<AvailableDonorsResponse>(`/requests/${requestPublicId}/available-donors`, undefined, signal);
+    return api.get<AvailableDonorsResponse>(`/requests/${requestPublicId}/available-donors`, signal);
   },
 
   async notifyDonors(requestPublicId: string, donorPublicIds: string[], signal?: AbortSignal): Promise<{ notified: number }> {
     return api.post<{ notified: number }>(
       `/requests/${requestPublicId}/notify-donors`,
       { donor_public_ids: donorPublicIds },
-      undefined,
       signal
     );
   },
@@ -43,26 +42,26 @@ export const requestsApi = {
       blood_request_public_id: bloodRequestPublicId,
       donor_public_id: donorPublicId,
     });
-    return api.post<DonorRequest>(`/donor-requests?${params.toString()}`, {}, undefined, signal);
+    return api.post<DonorRequest>(`/donor-requests?${params.toString()}`, {}, signal);
   },
 
   async listIncoming(signal?: AbortSignal): Promise<DonorRequest[]> {
-    return api.get<DonorRequest[]>("/donor-requests/incoming", undefined, signal);
+    return api.get<DonorRequest[]>("/donor-requests/incoming", signal);
   },
 
   async listAccepted(signal?: AbortSignal): Promise<DonorRequest[]> {
-    return api.get<DonorRequest[]>("/donor-requests/accepted", undefined, signal);
+    return api.get<DonorRequest[]>("/donor-requests/accepted", signal);
   },
 
   async listConnections(signal?: AbortSignal): Promise<DonorRequest[]> {
-    return api.get<DonorRequest[]>("/donor-requests/connections", undefined, signal);
+    return api.get<DonorRequest[]>("/donor-requests/connections", signal);
   },
 
   async acceptRequest(donorRequestPublicId: string, signal?: AbortSignal): Promise<DonorRequest> {
-    return api.patch<DonorRequest>(`/donor-requests/${donorRequestPublicId}/accept`, {}, undefined, signal);
+    return api.patch<DonorRequest>(`/donor-requests/${donorRequestPublicId}/accept`, {}, signal);
   },
 
   async rejectRequest(donorRequestPublicId: string, signal?: AbortSignal): Promise<DonorRequest> {
-    return api.patch<DonorRequest>(`/donor-requests/${donorRequestPublicId}/reject`, {}, undefined, signal);
+    return api.patch<DonorRequest>(`/donor-requests/${donorRequestPublicId}/reject`, {}, signal);
   },
 };

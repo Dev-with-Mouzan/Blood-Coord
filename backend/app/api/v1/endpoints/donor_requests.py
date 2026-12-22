@@ -5,7 +5,7 @@ from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.dependencies import get_current_donor, get_current_requester
+from app.dependencies import get_current_donor, get_current_donor_or_requester, get_current_requester
 from app.crud.donor_request import (
     create_donor_request,
     get_incoming_requests_for_donor,
@@ -48,33 +48,51 @@ def _to_out(dr) -> DonorRequestOut:
 @router.post("", response_model=DonorRequestOut, status_code=status.HTTP_201_CREATED)
 def send_request(
     blood_request_public_id: str,
-    donor_public_id: str,
-    current_requester: Requester = Depends(get_current_requester),
+    donor_public_id: str | None = None,
+    auth=Depends(get_current_donor_or_requester),
     db: Session = Depends(get_db),
 ):
+    role, user = auth
     blood_request = get_blood_request_by_public_id(db, blood_request_public_id)
     if not blood_request:
         raise HTTPException(status_code=404, detail="Blood request not found")
-    if blood_request.requester_id != current_requester.id:
-        raise HTTPException(status_code=403, detail="Not your blood request")
 
-    donor = get_donor_by_public_id(db, donor_public_id)
-    if not donor:
-        raise HTTPException(status_code=404, detail="Donor not found")
+    if role == "requester":
+        if blood_request.requester_id != user.id:
+            raise HTTPException(status_code=403, detail="Not your blood request")
+        if not donor_public_id:
+            raise HTTPException(status_code=400, detail="donor_public_id is required")
 
-    donor_request = create_donor_request(db, blood_request.id, current_requester.id, donor.id)
+        donor = get_donor_by_public_id(db, donor_public_id)
+        if not donor:
+            raise HTTPException(status_code=404, detail="Donor not found")
 
-    notif = Notification(
-        donor_id=donor.id,
-        title="New blood request",
-        message=f"{blood_request.hospital} needs {blood_request.units_needed} unit(s) of {blood_request.blood_type} blood",
-        type="request",
-        blood_request_id=blood_request.id,
-    )
-    db.add(notif)
-    db.commit()
+        donor_request = create_donor_request(db, blood_request.id, user.id, donor.id)
+        notif = Notification(
+            donor_id=donor.id,
+            title="New blood request",
+            message=f"{blood_request.hospital} needs {blood_request.units_needed} unit(s) of {blood_request.blood_type} blood",
+            type="request",
+            blood_request_id=blood_request.id,
+        )
+        db.add(notif)
+        db.commit()
+        return _to_out(donor_request)
 
-    return _to_out(donor_request)
+    if role == "donor":
+        donor_request = create_donor_request(db, blood_request.id, blood_request.requester_id, user.id)
+        notif = Notification(
+            requester_id=blood_request.requester_id,
+            title="Donor offered to donate",
+            message=f"{user.name} ({user.blood_group}) offered to donate for your request at {blood_request.hospital}",
+            type="request",
+            blood_request_id=blood_request.id,
+        )
+        db.add(notif)
+        db.commit()
+        return _to_out(donor_request)
+
+    raise HTTPException(status_code=403, detail="Invalid role")
 
 
 @router.get("/incoming", response_model=list[DonorRequestOut])

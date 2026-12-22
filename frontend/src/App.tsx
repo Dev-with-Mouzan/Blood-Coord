@@ -1,6 +1,7 @@
 import { lazy, Suspense, Component, type ReactNode } from "react";
 import { Routes, Route, Navigate, useLocation, Outlet } from "react-router-dom";
 import { AuthProvider, useAuth } from "../components/auth/auth-context";
+import { ChatWebSocketProvider } from "../components/chat/ws-context";
 import { HealthPoller } from "../components/ui/health-poller";
 import { Footer } from "../components/sections/footer";
 
@@ -13,6 +14,7 @@ const ForgotPasswordPage = lazy(() => import("./pages/forgot-password-page"));
 const DonorDashboardPage = lazy(() => import("./pages/donor-dashboard-page"));
 const DonorProfilePage = lazy(() => import("./pages/donor-profile-page"));
 const DonorRequestsPage = lazy(() => import("./pages/donor-requests-page"));
+const DonorNotificationsPage = lazy(() => import("./pages/donor-notifications-page"));
 const DonorHistoryPage = lazy(() => import("./pages/donor-history-page"));
 const DonorChatsPage = lazy(() => import("./pages/donor-chats-page"));
 const RequesterDashboardPage = lazy(() => import("./pages/requester-dashboard-page"));
@@ -103,6 +105,7 @@ export function App() {
 
   return (
     <AuthProvider>
+      <ChatWebSocketProvider>
       <ErrorBoundary>
         <Suspense fallback={<PageLoader />}>
           <Routes>
@@ -120,6 +123,7 @@ export function App() {
               <Route index element={<DonorDashboardPage />} />
               <Route path="profile" element={<DonorProfilePage />} />
               <Route path="requests" element={<DonorRequestsPage />} />
+              <Route path="notifications" element={<DonorNotificationsPage />} />
               <Route path="history" element={<DonorHistoryPage />} />
               <Route path="chats" element={<DonorChatsPage />} />
             </Route>
@@ -143,6 +147,7 @@ export function App() {
         </Suspense>
       </ErrorBoundary>
       <HealthPoller />
+      </ChatWebSocketProvider>
     </AuthProvider>
   );
 }

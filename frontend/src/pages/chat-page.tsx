@@ -7,6 +7,7 @@ import {
 } from "@phosphor-icons/react";
 import { useAuth } from "@/components/auth/auth-context";
 import { AuthGate } from "@/components/auth/auth-gate";
+import { useChatWebSocket } from "@/components/chat/ws-context";
 import { api } from "@/lib/api";
 
 interface Message {
@@ -23,6 +24,13 @@ export default function ChatPage() {
   const params = useParams();
   const navigate = useNavigate();
   const { role } = useAuth();
+  const {
+    connected: wsConnected,
+    sendChatMessage,
+    subscribe,
+    setActiveThreadId,
+    refreshUnreadMessages,
+  } = useChatWebSocket();
   const chatId = params.chatId as string | undefined;
 
   const [messages, setMessages] = useState<Message[]>([]);
@@ -30,11 +38,9 @@ export default function ChatPage() {
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
   const [threadId, setThreadId] = useState<string | null>(null);
-  const [wsConnected, setWsConnected] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-  const wsRef = useRef<WebSocket | null>(null);
 
   useEffect(() => {
     if (!chatId) {
@@ -54,6 +60,7 @@ export default function ChatPage() {
           );
           setMessages(data);
           setThreadId(chatId);
+          refreshUnreadMessages();
           setLoading(false);
           return;
         } catch {
@@ -72,6 +79,7 @@ export default function ChatPage() {
           controller.signal
         );
         setMessages(data);
+        refreshUnreadMessages();
       } catch {
         // thread may not have messages yet
       } finally {
@@ -80,88 +88,39 @@ export default function ChatPage() {
     })();
 
     return () => controller.abort();
-  }, [chatId, role, navigate]);
+  }, [chatId, role, navigate, refreshUnreadMessages]);
 
   useEffect(() => {
-    if (!threadId || !role) return;
+    if (!threadId) return;
+    setActiveThreadId(threadId);
 
-    let cancelled = false;
-    let reconnectAttempt = 0;
-    let reconnectTimer: number | undefined;
-    let pingTimer: number | undefined;
-
-    function connect() {
-      if (cancelled) return;
-      const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-      const wsUrl = `${protocol}//${window.location.host}/api/v1/chat/ws/${threadId}`;
-      const socket = new WebSocket(wsUrl);
-      wsRef.current = socket;
-
-      socket.onopen = () => {
-        if (cancelled) {
-          socket.close();
-          return;
-        }
-        reconnectAttempt = 0;
-        setWsConnected(true);
-        pingTimer = window.setInterval(() => {
-          if (socket.readyState === WebSocket.OPEN) {
-            socket.send(JSON.stringify({ type: "ping" }));
-          }
-        }, 25000);
-      };
-
-      socket.onmessage = (event) => {
-        try {
-          const payload = JSON.parse(event.data) as {
-            type?: string;
-            message?: Message;
-            detail?: string;
-          };
-          if (payload.type === "message" && payload.message) {
-            const incoming = payload.message;
-            setMessages((prev) => {
-              const duplicate = prev.some(
-                (m) =>
-                  m.created_at === incoming.created_at &&
-                  m.sender_role === incoming.sender_role &&
-                  m.content === incoming.content
-              );
-              return duplicate ? prev : [...prev, incoming];
-            });
-            setSending(false);
-          } else if (payload.type === "error" && payload.detail) {
-            setError(payload.detail);
-            setSending(false);
-          }
-        } catch {
-          // ignore malformed frames
-        }
-      };
-
-      socket.onclose = () => {
-        if (pingTimer) window.clearInterval(pingTimer);
-        if (wsRef.current === socket) wsRef.current = null;
-        setWsConnected(false);
-        if (!cancelled) {
-          const delay = Math.min(1000 * 2 ** reconnectAttempt, 10000);
-          reconnectAttempt += 1;
-          reconnectTimer = window.setTimeout(connect, delay);
-        }
-      };
-    }
-
-    connect();
+    const unsubscribe = subscribe((frame) => {
+      if (frame.thread_public_id && frame.thread_public_id !== threadId) {
+        return;
+      }
+      if (frame.type === "message" && frame.message) {
+        const incoming = frame.message;
+        setMessages((prev) => {
+          const duplicate = prev.some(
+            (m) =>
+              m.created_at === incoming.created_at &&
+              m.sender_role === incoming.sender_role &&
+              m.content === incoming.content
+          );
+          return duplicate ? prev : [...prev, incoming];
+        });
+        setSending(false);
+      } else if (frame.type === "error" && frame.detail) {
+        setError(frame.detail);
+        setSending(false);
+      }
+    });
 
     return () => {
-      cancelled = true;
-      if (pingTimer) window.clearInterval(pingTimer);
-      if (reconnectTimer) window.clearTimeout(reconnectTimer);
-      wsRef.current?.close();
-      wsRef.current = null;
-      setWsConnected(false);
+      setActiveThreadId(null);
+      unsubscribe();
     };
-  }, [threadId, role]);
+  }, [threadId, setActiveThreadId, subscribe]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -172,18 +131,9 @@ export default function ChatPage() {
     const trimmed = newMessage.trim();
     if (!trimmed || sending || !threadId || !role) return;
 
-    const socket = wsRef.current;
-    if (socket && socket.readyState === WebSocket.OPEN) {
-      setSending(true);
-      try {
-        socket.send(JSON.stringify({ content: trimmed }));
-        setNewMessage("");
-        inputRef.current?.focus();
-      } catch {
-        setError("Failed to send message. Please try again.");
-      } finally {
-        setSending(false);
-      }
+    if (sendChatMessage(threadId, trimmed)) {
+      setNewMessage("");
+      inputRef.current?.focus();
       return;
     }
 

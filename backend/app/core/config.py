@@ -48,6 +48,8 @@ class Settings(BaseSettings):
             errors.append("REFRESH_SECRET_KEY is required — use a different value than SECRET_KEY")
         if errors:
             raise ValueError("; ".join(errors))
+        if self.ACCESS_TOKEN_EXPIRE_MINUTES < 30:
+            self.ACCESS_TOKEN_EXPIRE_MINUTES = 30
         return self
 
 

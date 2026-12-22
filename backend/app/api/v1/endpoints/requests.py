@@ -8,6 +8,7 @@ import uuid as _uuid
 from app.core.database import get_db
 from app.crud.blood_request import create_blood_request, get_blood_requests_by_requester, update_request_status
 from app.crud.chat import get_threads_for_request, create_message
+from app.crud.donor_request import create_donor_request
 from app.dependencies import get_current_requester
 from app.models.requester import Requester
 from app.models.donor import Donor
@@ -135,23 +136,11 @@ def notify_selected_donors(
     if not donor_public_ids:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No donors selected")
 
-    # Find donors and create notifications — only for donors who have a DonorRequest for this blood request
-    donor_request_pairs = (
-        db.query(DonorRequest.donor_id)
-        .filter(
-            DonorRequest.blood_request_id == blood_request.id,
-            DonorRequest.donor_id.in_(
-                db.query(Donor.id).filter(Donor.public_id.in_(donor_public_ids))
-            ),
-        )
-        .all()
-    )
-    valid_donor_ids = {pair[0] for pair in donor_request_pairs}
+    donors = db.query(Donor).filter(Donor.public_id.in_(donor_public_ids)).all()
 
-    donors = db.query(Donor).filter(Donor.id.in_(valid_donor_ids)).all()
-    
     urgency_label = " urgently" if blood_request.urgency in ("CRITICAL", "URGENT") else ""
     for donor in donors:
+        create_donor_request(db, blood_request.id, current_requester.id, donor.id)
         notif = Notification(
             donor_id=donor.id,
             title=f"New blood request{urgency_label}",
@@ -160,7 +149,7 @@ def notify_selected_donors(
             blood_request_id=blood_request.id,
         )
         db.add(notif)
-    
+
     db.commit()
     return {"notified": len(donors)}
 

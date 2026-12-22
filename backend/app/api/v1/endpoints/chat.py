@@ -61,7 +61,53 @@ class ThreadConnectionManager:
             self.disconnect(thread_id, connection)
 
 
+class UserConnectionManager:
+    def __init__(self) -> None:
+        self._users: dict[str, set[WebSocket]] = {}
+
+    async def connect(self, user_key: str, websocket: WebSocket) -> None:
+        await websocket.accept()
+        self._users.setdefault(user_key, set()).add(websocket)
+
+    def disconnect(self, user_key: str, websocket: WebSocket) -> None:
+        sockets = self._users.get(user_key)
+        if not sockets:
+            return
+        sockets.discard(websocket)
+        if not sockets:
+            self._users.pop(user_key, None)
+
+    async def send_to_user(self, user_key: str, payload: dict) -> None:
+        sockets = self._users.get(user_key)
+        if not sockets:
+            return
+        dead: list[WebSocket] = []
+        for connection in list(sockets):
+            try:
+                await connection.send_json(payload)
+            except Exception:
+                dead.append(connection)
+        for connection in dead:
+            self.disconnect(user_key, connection)
+
+
 manager = ThreadConnectionManager()
+user_manager = UserConnectionManager()
+
+
+async def _broadcast_thread_message(thread: ChatThread, message: Message) -> None:
+    frame = {
+        "type": "message",
+        "thread_public_id": str(thread.public_id),
+        "message": {
+            "sender_role": message.sender_role,
+            "content": message.content,
+            "created_at": message.created_at.isoformat(),
+        },
+    }
+    await manager.broadcast(str(thread.public_id), frame)
+    await user_manager.send_to_user(f"donor:{thread.donor_id}", frame)
+    await user_manager.send_to_user(f"requester:{thread.requester_id}", frame)
 
 
 def _authenticate_websocket(websocket: WebSocket, db: Session):
@@ -168,6 +214,41 @@ def create_thread(
     return thread
 
 
+@router.get("/unread-count")
+def get_unread_message_count(
+    auth=Depends(get_current_donor_or_requester),
+    db: Session = Depends(get_db),
+):
+    role, user = auth
+    if role == "donor":
+        count = (
+            db.query(Message)
+            .join(ChatThread, Message.thread_id == ChatThread.id)
+            .filter(
+                ChatThread.donor_id == user.id,
+                Message.sender_role == "requester",
+                Message.is_read.is_(False),
+            )
+            .count()
+        )
+        return {"count": count}
+
+    if role == "requester":
+        count = (
+            db.query(Message)
+            .join(ChatThread, Message.thread_id == ChatThread.id)
+            .filter(
+                ChatThread.requester_id == user.id,
+                Message.sender_role == "donor",
+                Message.is_read.is_(False),
+            )
+            .count()
+        )
+        return {"count": count}
+
+    return {"count": 0}
+
+
 @router.get("/threads")
 def list_threads(
     limit: int = Query(50, ge=1, le=100),
@@ -255,17 +336,7 @@ async def send_message(
         db.rollback()
         logger.warning(f"Notification error: {e}")
 
-    await manager.broadcast(
-        str(thread.public_id),
-        {
-            "type": "message",
-            "message": {
-                "sender_role": message.sender_role,
-                "content": message.content,
-                "created_at": message.created_at.isoformat(),
-            },
-        },
-    )
+    await _broadcast_thread_message(thread, message)
 
     return message
 
@@ -376,18 +447,116 @@ async def chat_websocket(
                 db.rollback()
                 logger.warning(f"Notification error: {e}")
 
-            await manager.broadcast(
-                room_id,
-                {
-                    "type": "message",
-                    "message": {
-                        "sender_role": message.sender_role,
-                        "content": message.content,
-                        "created_at": message.created_at.isoformat(),
-                    },
-                },
-            )
+            await _broadcast_thread_message(thread, message)
     except WebSocketDisconnect:
         pass
     finally:
         manager.disconnect(room_id, websocket)
+
+
+@router.websocket("/ws")
+async def user_chat_websocket(
+    websocket: WebSocket,
+    db: Session = Depends(get_db),
+):
+    auth = _authenticate_websocket(websocket, db)
+    if auth is None:
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+        return
+
+    role, user = auth
+    user_key = f"{role}:{user.id}"
+    await user_manager.connect(user_key, websocket)
+
+    try:
+        while True:
+            data = await websocket.receive_json()
+            if not isinstance(data, dict):
+                continue
+
+            msg_type = data.get("type")
+            if msg_type == "ping":
+                await websocket.send_json({"type": "pong"})
+                continue
+
+            thread_public_id = str(data.get("thread_public_id", "")).strip()
+            if not thread_public_id:
+                await websocket.send_json(
+                    {"type": "error", "detail": "thread_public_id is required."}
+                )
+                continue
+
+            thread = get_thread_by_public_id(db, thread_public_id)
+            if thread is None:
+                await websocket.send_json(
+                    {"type": "error", "detail": "Thread not found."}
+                )
+                continue
+
+            is_participant = (
+                (role == "donor" and thread.donor_id == user.id)
+                or (role == "requester" and thread.requester_id == user.id)
+            )
+            if not is_participant:
+                await websocket.send_json(
+                    {"type": "error", "detail": "Not a participant in this thread."}
+                )
+                continue
+
+            if msg_type == "mark_read":
+                other_role = "requester" if role == "donor" else "donor"
+                db.query(Message).filter(
+                    Message.thread_id == thread.id,
+                    Message.sender_role == other_role,
+                    Message.is_read.is_(False),
+                ).update({"is_read": True})
+                db.commit()
+                continue
+
+            raw_content = str(data.get("content", "")).strip()
+            try:
+                validated = MessageCreate(content=raw_content)
+            except ValidationError:
+                await websocket.send_json(
+                    {
+                        "type": "error",
+                        "thread_public_id": thread_public_id,
+                        "detail": "Message must be between 1 and 2000 characters.",
+                    }
+                )
+                continue
+
+            blood_request = (
+                db.query(BloodRequest)
+                .filter(BloodRequest.id == thread.blood_request_id)
+                .first()
+            )
+            if blood_request and blood_request.status in ("FULFILLED", "CLOSED"):
+                await websocket.send_json(
+                    {
+                        "type": "error",
+                        "thread_public_id": thread_public_id,
+                        "detail": (
+                            f"This blood request has been {blood_request.status.lower()} "
+                            "and is no longer accepting messages."
+                        ),
+                    }
+                )
+                continue
+
+            message = create_message(
+                db, thread.id, role, validated.content, sender_id=user.id
+            )
+
+            try:
+                _create_message_notification(db, thread, role, validated.content)
+                db.commit()
+            except Exception as e:
+                db.rollback()
+                logger.warning(f"Notification error: {e}")
+
+            await _broadcast_thread_message(thread, message)
+    except WebSocketDisconnect:
+        pass
+    finally:
+        user_manager.disconnect(user_key, websocket)

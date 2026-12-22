@@ -43,13 +43,52 @@ function sleep(ms: number): Promise<void> {
 
 function getCsrfToken(): string {
   if (typeof document === "undefined") return "";
-  const match = document.cookie.match(/csrf_token=([^;]+)/);
-  return match ? match[1] : "";
+  const match = document.cookie.match(/(?:^|;\s*)csrf_token=([^;]+)/);
+  return match ? decodeURIComponent(match[1]) : "";
+}
+
+async function ensureCsrfToken(): Promise<string> {
+  let token = getCsrfToken();
+  if (!token && typeof window !== "undefined") {
+    await window.fetch("/health", { credentials: "include", cache: "no-store" });
+    token = getCsrfToken();
+  }
+  return token;
+}
+
+let inFlightRefresh: Promise<boolean> | null = null;
+
+async function tryRefreshSession(): Promise<boolean> {
+  if (typeof window === "undefined") return false;
+  const role = window.localStorage.getItem("bc_role");
+  if (role !== "donor" && role !== "requester") return false;
+  if (inFlightRefresh) return inFlightRefresh;
+
+  inFlightRefresh = (async () => {
+    try {
+      const csrf = await ensureCsrfToken();
+      const refreshPath =
+        role === "donor" ? "/api/v1/auth/refresh" : "/api/v1/requester-auth/refresh";
+      const res = await window.fetch(refreshPath, {
+        method: "POST",
+        credentials: "include",
+        headers: csrf ? { "X-CSRF-Token": csrf } : {},
+      });
+      return res.ok;
+    } catch {
+      return false;
+    } finally {
+      inFlightRefresh = null;
+    }
+  })();
+
+  return inFlightRefresh;
 }
 
 export async function apiRequest<T>(
   path: string,
-  { body, headers, signal, ...rest }: Options = {}
+  { body, headers, signal, ...rest }: Options = {},
+  hasRetriedAuth = false
 ): Promise<T> {
   const finalHeaders: Record<string, string> = {
     Accept: "application/json",
@@ -70,7 +109,7 @@ export async function apiRequest<T>(
   const method = rest.method ?? "GET";
   if (method !== "GET") {
     finalHeaders["X-Requested-With"] = "XMLHttpRequest";
-    finalHeaders["X-CSRF-Token"] = getCsrfToken();
+    finalHeaders["X-CSRF-Token"] = await ensureCsrfToken();
   }
   const maxRetries =
     method === "GET"
@@ -115,6 +154,13 @@ export async function apiRequest<T>(
       }
 
       if (!response.ok) {
+        if (response.status === 401 && !hasRetriedAuth) {
+          const refreshed = await tryRefreshSession();
+          if (refreshed) {
+            return apiRequest<T>(path, { body, headers, signal, ...rest }, true);
+          }
+        }
+
         let message = `Request failed with status ${response.status}`;
         try {
           const data = (await response.json()) as { detail?: string };
