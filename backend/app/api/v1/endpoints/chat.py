@@ -1,9 +1,12 @@
 # WebSocket + REST chat endpoints
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+import logging
+from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect, status
+from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.core.security import decode_access_token
 from app.crud.blood_request import get_blood_request_by_public_id
 from app.crud.chat import (
     create_message,
@@ -25,6 +28,60 @@ from app.models.notification import Notification
 from app.schemas.chat import ChatThreadCreate, ChatThreadOut, MessageCreate, MessageOut
 
 router = APIRouter(prefix="/chat", tags=["chat"])
+logger = logging.getLogger(__name__)
+
+
+class ThreadConnectionManager:
+    def __init__(self) -> None:
+        self._rooms: dict[str, set[WebSocket]] = {}
+
+    async def connect(self, thread_id: str, websocket: WebSocket) -> None:
+        await websocket.accept()
+        self._rooms.setdefault(thread_id, set()).add(websocket)
+
+    def disconnect(self, thread_id: str, websocket: WebSocket) -> None:
+        room = self._rooms.get(thread_id)
+        if not room:
+            return
+        room.discard(websocket)
+        if not room:
+            self._rooms.pop(thread_id, None)
+
+    async def broadcast(self, thread_id: str, payload: dict) -> None:
+        room = self._rooms.get(thread_id)
+        if not room:
+            return
+        dead: list[WebSocket] = []
+        for connection in list(room):
+            try:
+                await connection.send_json(payload)
+            except Exception:
+                dead.append(connection)
+        for connection in dead:
+            self.disconnect(thread_id, connection)
+
+
+manager = ThreadConnectionManager()
+
+
+def _authenticate_websocket(websocket: WebSocket, db: Session):
+    token = websocket.cookies.get("access_token") or websocket.query_params.get("token")
+    if not token:
+        return None
+    payload = decode_access_token(token)
+    if not payload:
+        return None
+    role = payload.get("role")
+    sub = payload.get("sub")
+    if role == "donor":
+        donor = get_donor_by_public_id(db, sub)
+        if donor and donor.email_verified:
+            return "donor", donor
+    elif role == "requester":
+        requester = get_requester_by_public_id(db, sub)
+        if requester and requester.email_verified:
+            return "requester", requester
+    return None
 
 
 def _check_participant(thread, role, user):
@@ -166,7 +223,7 @@ def list_threads(
 
 
 @router.post("/threads/{thread_public_id}/messages", response_model=MessageOut, status_code=status.HTTP_201_CREATED)
-def send_message(
+async def send_message(
     thread_public_id: str,
     payload: MessageCreate,
     auth=Depends(get_current_donor_or_requester),
@@ -188,14 +245,27 @@ def send_message(
             ),
         )
 
-    message = create_message(db, thread.id, role, payload.content)
+    message = create_message(db, thread.id, role, payload.content, sender_id=user.id)
 
     # Create notification for the recipient (non-blocking)
     try:
         _create_message_notification(db, thread, role, payload.content)
+        db.commit()
     except Exception as e:
-        import logging
-        logging.warning(f"Notification error: {e}")
+        db.rollback()
+        logger.warning(f"Notification error: {e}")
+
+    await manager.broadcast(
+        str(thread.public_id),
+        {
+            "type": "message",
+            "message": {
+                "sender_role": message.sender_role,
+                "content": message.content,
+                "created_at": message.created_at.isoformat(),
+            },
+        },
+    )
 
     return message
 
@@ -229,3 +299,95 @@ def read_messages(
     db.commit()
 
     return get_messages_for_thread(db, thread.id)
+
+
+@router.websocket("/ws/{thread_public_id}")
+async def chat_websocket(
+    websocket: WebSocket,
+    thread_public_id: str,
+    db: Session = Depends(get_db),
+):
+    auth = _authenticate_websocket(websocket, db)
+    if auth is None:
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+        return
+
+    role, user = auth
+    thread = get_thread_by_public_id(db, thread_public_id)
+    if thread is None:
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+        return
+
+    is_participant = (
+        (role == "donor" and thread.donor_id == user.id)
+        or (role == "requester" and thread.requester_id == user.id)
+    )
+    if not is_participant:
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+        return
+
+    room_id = str(thread.public_id)
+    await manager.connect(room_id, websocket)
+
+    try:
+        while True:
+            data = await websocket.receive_json()
+            if not isinstance(data, dict):
+                continue
+
+            if data.get("type") == "ping":
+                await websocket.send_json({"type": "pong"})
+                continue
+
+            raw_content = str(data.get("content", "")).strip()
+            try:
+                validated = MessageCreate(content=raw_content)
+            except ValidationError:
+                await websocket.send_json(
+                    {"type": "error", "detail": "Message must be between 1 and 2000 characters."}
+                )
+                continue
+
+            blood_request = (
+                db.query(BloodRequest)
+                .filter(BloodRequest.id == thread.blood_request_id)
+                .first()
+            )
+            if blood_request and blood_request.status in ("FULFILLED", "CLOSED"):
+                await websocket.send_json(
+                    {
+                        "type": "error",
+                        "detail": (
+                            f"This blood request has been {blood_request.status.lower()} "
+                            "and is no longer accepting messages."
+                        ),
+                    }
+                )
+                continue
+
+            message = create_message(
+                db, thread.id, role, validated.content, sender_id=user.id
+            )
+
+            try:
+                _create_message_notification(db, thread, role, validated.content)
+                db.commit()
+            except Exception as e:
+                db.rollback()
+                logger.warning(f"Notification error: {e}")
+
+            await manager.broadcast(
+                room_id,
+                {
+                    "type": "message",
+                    "message": {
+                        "sender_role": message.sender_role,
+                        "content": message.content,
+                        "created_at": message.created_at.isoformat(),
+                    },
+                },
+            )
+    except WebSocketDisconnect:
+        pass
+    finally:
+        manager.disconnect(room_id, websocket)

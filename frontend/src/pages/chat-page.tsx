@@ -30,9 +30,11 @@ export default function ChatPage() {
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
   const [threadId, setThreadId] = useState<string | null>(null);
+  const [wsConnected, setWsConnected] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const wsRef = useRef<WebSocket | null>(null);
 
   useEffect(() => {
     if (!chatId) {
@@ -81,21 +83,126 @@ export default function ChatPage() {
   }, [chatId, role, navigate]);
 
   useEffect(() => {
+    if (!threadId || !role) return;
+
+    let cancelled = false;
+    let reconnectAttempt = 0;
+    let reconnectTimer: number | undefined;
+    let pingTimer: number | undefined;
+
+    function connect() {
+      if (cancelled) return;
+      const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+      const wsUrl = `${protocol}//${window.location.host}/api/v1/chat/ws/${threadId}`;
+      const socket = new WebSocket(wsUrl);
+      wsRef.current = socket;
+
+      socket.onopen = () => {
+        if (cancelled) {
+          socket.close();
+          return;
+        }
+        reconnectAttempt = 0;
+        setWsConnected(true);
+        pingTimer = window.setInterval(() => {
+          if (socket.readyState === WebSocket.OPEN) {
+            socket.send(JSON.stringify({ type: "ping" }));
+          }
+        }, 25000);
+      };
+
+      socket.onmessage = (event) => {
+        try {
+          const payload = JSON.parse(event.data) as {
+            type?: string;
+            message?: Message;
+            detail?: string;
+          };
+          if (payload.type === "message" && payload.message) {
+            const incoming = payload.message;
+            setMessages((prev) => {
+              const duplicate = prev.some(
+                (m) =>
+                  m.created_at === incoming.created_at &&
+                  m.sender_role === incoming.sender_role &&
+                  m.content === incoming.content
+              );
+              return duplicate ? prev : [...prev, incoming];
+            });
+            setSending(false);
+          } else if (payload.type === "error" && payload.detail) {
+            setError(payload.detail);
+            setSending(false);
+          }
+        } catch {
+          // ignore malformed frames
+        }
+      };
+
+      socket.onclose = () => {
+        if (pingTimer) window.clearInterval(pingTimer);
+        if (wsRef.current === socket) wsRef.current = null;
+        setWsConnected(false);
+        if (!cancelled) {
+          const delay = Math.min(1000 * 2 ** reconnectAttempt, 10000);
+          reconnectAttempt += 1;
+          reconnectTimer = window.setTimeout(connect, delay);
+        }
+      };
+    }
+
+    connect();
+
+    return () => {
+      cancelled = true;
+      if (pingTimer) window.clearInterval(pingTimer);
+      if (reconnectTimer) window.clearTimeout(reconnectTimer);
+      wsRef.current?.close();
+      wsRef.current = null;
+      setWsConnected(false);
+    };
+  }, [threadId, role]);
+
+  useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
   async function handleSend(e: React.FormEvent) {
     e.preventDefault();
-    if (!newMessage.trim() || sending || !threadId || !role) return;
+    const trimmed = newMessage.trim();
+    if (!trimmed || sending || !threadId || !role) return;
+
+    const socket = wsRef.current;
+    if (socket && socket.readyState === WebSocket.OPEN) {
+      setSending(true);
+      try {
+        socket.send(JSON.stringify({ content: trimmed }));
+        setNewMessage("");
+        inputRef.current?.focus();
+      } catch {
+        setError("Failed to send message. Please try again.");
+      } finally {
+        setSending(false);
+      }
+      return;
+    }
 
     setSending(true);
     try {
       const msg = await api.post<Message>(
         `/chat/threads/${threadId}/messages`,
-        { content: newMessage.trim() }
+        { content: trimmed }
       );
       if (msg) {
-        setMessages((prev) => [...prev, msg]);
+        setMessages((prev) => {
+          const duplicate = prev.some(
+            (m) =>
+              m.created_at === msg.created_at &&
+              m.sender_role === msg.sender_role &&
+              m.content === msg.content
+          );
+          return duplicate ? prev : [...prev, msg];
+        });
         setNewMessage("");
         inputRef.current?.focus();
       }
@@ -148,8 +255,15 @@ export default function ChatPage() {
                 <h1 className="text-base font-semibold text-bone-50">
                   Blood Request Chat
                 </h1>
-                <p className="text-xs text-bone-200/60">
-                  Request #{chatId?.slice(0, 8) ?? "—"}…
+                <p className="flex items-center gap-1.5 text-xs text-bone-200/60">
+                  <span
+                    className={`inline-block h-1.5 w-1.5 rounded-full ${
+                      wsConnected ? "bg-emerald-400" : "bg-amber-400"
+                    }`}
+                    aria-hidden="true"
+                  />
+                  <span>{wsConnected ? "Live" : "Connecting"}</span>
+                  <span>· Request #{chatId?.slice(0, 8) ?? "—"}…</span>
                 </p>
               </div>
             </div>
