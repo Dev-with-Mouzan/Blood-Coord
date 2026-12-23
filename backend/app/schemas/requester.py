@@ -51,6 +51,12 @@ class RequesterOut(BaseModel):
     email_verified: bool
 
 
+class RequesterMeOut(RequesterOut):
+    """Own profile response — includes email."""
+
+    email: str
+
+
 class RequesterSignupResponse(BaseModel):
     requester: RequesterOut
     message: str

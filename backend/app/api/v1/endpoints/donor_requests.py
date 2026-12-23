@@ -1,7 +1,4 @@
-from datetime import datetime, timezone
-
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -19,7 +16,6 @@ from app.crud.donor import get_donor_by_public_id
 from app.crud.chat import get_or_create_thread
 from app.models.donor import Donor
 from app.models.donor_request import DonorRequest
-from app.models.blood_request import BloodRequest
 from app.models.requester import Requester
 from app.models.notification import Notification
 from app.schemas.donor_request import DonorRequestOut
@@ -41,6 +37,8 @@ def _to_out(dr) -> DonorRequestOut:
         urgency=dr.blood_request.urgency if dr.blood_request else "NORMAL",
         status=dr.status,
         requester_name=dr.requester.name if dr.requester else "",
+        donor_name=dr.donor.name if dr.donor else "",
+        donor_blood_group=dr.donor.blood_group if dr.donor else "",
         created_at=dr.created_at,
     )
 
@@ -211,48 +209,3 @@ def reject_request(
     db.commit()
 
     return _to_out(donor_request)
-
-
-@router.patch("/{donor_request_public_id}/complete", status_code=200)
-async def complete_donation(
-    donor_request_public_id: str,
-    db: Session = Depends(get_db),
-    current_donor: Donor = Depends(get_current_donor),
-):
-    """Mark a donation as completed and update last_donation_date."""
-    dr = db.query(DonorRequest).filter(DonorRequest.public_id == donor_request_public_id).first()
-    if not dr:
-        raise HTTPException(404, "Donor request not found")
-    if dr.donor_id != current_donor.id:
-        raise HTTPException(403, "Not authorized")
-    if dr.status != "ACCEPTED":
-        raise HTTPException(400, "Can only complete accepted requests")
-
-    # Check blood request is still PENDING before completing
-    br = db.query(BloodRequest).filter(BloodRequest.id == dr.blood_request_id).with_for_update().first()
-    if not br:
-        raise HTTPException(404, "Blood request not found")
-    if br.status != "PENDING":
-        raise HTTPException(400, "Blood request is already {} and cannot accept new donations".format(br.status.lower()))
-
-    dr.status = "COMPLETED"
-    dr.completed_at = datetime.now(timezone.utc)
-    current_donor.last_donation_date = datetime.now(timezone.utc)
-
-    # Atomic decrement using SQL to prevent race conditions
-    result = (
-        db.execute(
-            update(BloodRequest)
-            .where(BloodRequest.id == br.id, BloodRequest.units_needed > 0)
-            .values(units_needed=BloodRequest.units_needed - 1)
-        )
-    )
-    db.flush()
-
-    # Check if units_needed reached zero
-    if br.units_needed <= 0:
-        br.status = "FULFILLED"
-
-    db.commit()
-
-    return {"detail": "Donation completed"}

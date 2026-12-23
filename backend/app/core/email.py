@@ -13,19 +13,40 @@ logger = logging.getLogger(__name__)
 def _build_otp_html(code: str, purpose: str) -> str:
     safe_code = html.escape(code)
     is_signup = purpose == "signup"
+    is_delete = purpose == "delete_account"
 
-    badge_text = "Email Verification" if is_signup else "Password Reset"
-    heading = "Verify your email address" if is_signup else "Reset your password"
-    intro = (
-        "Thank you for registering with BloodCoord. Use the verification code below to confirm your email address and activate your account."
-        if is_signup
-        else "We received a request to reset your BloodCoord password. Enter the verification code below to choose a new password."
-    )
-    footer_note = (
-        "If you did not create a BloodCoord account, you can safely ignore this email."
-        if is_signup
-        else "If you did not request a password reset, you can safely ignore this email — your account remains secure."
-    )
+    if is_signup:
+        badge_text = "Email Verification"
+        heading = "Verify your email address"
+        intro = (
+            "Thank you for registering with BloodCoord. Use the verification code below "
+            "to confirm your email address and activate your account."
+        )
+        footer_note = (
+            "If you did not create a BloodCoord account, you can safely ignore this email."
+        )
+    elif is_delete:
+        badge_text = "Account Deletion"
+        heading = "Confirm account deletion"
+        intro = (
+            "We received a request to delete your BloodCoord account. Enter the "
+            "verification code below to confirm that it was you. This action is permanent."
+        )
+        footer_note = (
+            "If you did not request account deletion, you can safely ignore this email — "
+            "your account remains secure."
+        )
+    else:
+        badge_text = "Password Reset"
+        heading = "Reset your password"
+        intro = (
+            "We received a request to reset your BloodCoord password. Enter the "
+            "verification code below to choose a new password."
+        )
+        footer_note = (
+            "If you did not request a password reset, you can safely ignore this email — "
+            "your account remains secure."
+        )
 
     return f"""\
 <!DOCTYPE html>
@@ -113,7 +134,12 @@ def _build_otp_html(code: str, purpose: str) -> str:
 
 
 def _build_otp_text(code: str, purpose: str) -> str:
-    heading = "Verify your BloodCoord email" if purpose == "signup" else "Reset your BloodCoord password"
+    if purpose == "signup":
+        heading = "Verify your BloodCoord email"
+    elif purpose == "delete_account":
+        heading = "Confirm deletion of your BloodCoord account"
+    else:
+        heading = "Reset your BloodCoord password"
     return (
         f"{heading}\n\n"
         f"Your one-time verification code is: {code}\n\n"
@@ -143,11 +169,12 @@ def send_otp_email(email: str, code: str, purpose: str) -> None:
     if not smtp_configured:
         return
 
-    subject = (
-        "Verify your BloodCoord account"
-        if purpose == "signup"
-        else "Reset your BloodCoord password"
-    )
+    if purpose == "signup":
+        subject = "Verify your BloodCoord account"
+    elif purpose == "delete_account":
+        subject = "Confirm deletion of your BloodCoord account"
+    else:
+        subject = "Reset your BloodCoord password"
 
     message = EmailMessage()
     message["Subject"] = subject

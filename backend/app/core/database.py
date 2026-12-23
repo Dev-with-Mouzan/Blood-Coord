@@ -1,6 +1,7 @@
 # SQLAlchemy engine/session with retry logic
 
 import logging
+import uuid
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker, declarative_base
 from sqlalchemy import inspect, text
@@ -69,3 +70,67 @@ def ensure_email_auth_schema() -> None:
                 connection.execute(text(
                     f'ALTER TABLE "{table}" RENAME COLUMN "{old_name}" TO "{new_name}"'
                 ))
+
+
+def backfill_donation_records(bind=None) -> None:
+    """Snapshot any existing COMPLETED donor requests into donation_records.
+
+    Works with a SQLAlchemy Connection (Alembic migration) or the app engine
+    (startup) so both paths run the same backfill.
+    """
+    if bind is None:
+        with engine.begin() as connection:
+            _backfill_donation_records(connection)
+    else:
+        _backfill_donation_records(bind)
+
+
+def _backfill_donation_records(connection) -> None:
+    existing = {
+        (row[0], row[1])
+        for row in connection.execute(
+            text("SELECT donor_id, blood_request_id FROM donation_records")
+        ).all()
+    }
+    rows = connection.execute(
+        text(
+            """
+            SELECT dr.donor_id, br.id, br.public_id, br.hospital, br.address,
+                   br.blood_type, br.units_needed, r.name,
+                   COALESCE(dr.completed_at, br.created_at)
+            FROM donor_requests dr
+            JOIN blood_requests br ON br.id = dr.blood_request_id
+            JOIN requesters r ON r.id = br.requester_id
+            WHERE dr.status = 'COMPLETED'
+            """
+        )
+    ).all()
+    for (
+        donor_id, br_id, br_public_id, hospital, address,
+        blood_type, units, recipient_name, completed_at,
+    ) in rows:
+        if (donor_id, br_id) in existing:
+            continue
+        connection.execute(
+            text(
+                """
+                INSERT INTO donation_records
+                    (public_id, donor_id, blood_request_id, blood_request_public_id,
+                     hospital, address, blood_type, units, recipient_name, completed_at)
+                VALUES (:public_id, :donor_id, :blood_request_id, :blood_request_public_id,
+                        :hospital, :address, :blood_type, :units, :recipient_name, :completed_at)
+                """
+            ),
+            {
+                "public_id": str(uuid.uuid4()),
+                "donor_id": donor_id,
+                "blood_request_id": br_id,
+                "blood_request_public_id": br_public_id,
+                "hospital": hospital,
+                "address": address,
+                "blood_type": blood_type,
+                "units": units,
+                "recipient_name": recipient_name,
+                "completed_at": completed_at,
+            },
+        )

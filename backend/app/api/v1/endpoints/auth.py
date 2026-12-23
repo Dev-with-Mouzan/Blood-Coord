@@ -26,7 +26,10 @@ from app.core.security import (
     verify_password,
 )
 from app.core.utils import utcnow_naive
+from app.crud.account import DELETE_ACCOUNT_PURPOSE, delete_donor_account
 from app.crud.donor import create_donor, get_donor_by_email
+from app.dependencies import get_current_donor
+from app.models.donor import Donor
 from app.models.verification_code import VerificationCode
 from app.rate_limit import check_rate_limit, reset_rate_limit
 from app.schemas.donor import DonorSignup, SignupResponse
@@ -269,3 +272,65 @@ def verify_email(payload: VerifyCodeRequest, db: Session = Depends(get_db)):
     donor.email_verified = True
     db.commit()
     return {"message": "Email verified successfully."}
+
+
+class DeleteAccountCodeRequest(BaseModel):
+    code: str
+
+
+@router.post("/request-account-deletion")
+def request_account_deletion(
+    request: Request,
+    current_donor: Donor = Depends(get_current_donor),
+    db: Session = Depends(get_db),
+):
+    """Send a 6-digit deletion confirmation code to the signed-in donor's own email."""
+    email = current_donor.email
+    _check_otp_rate_limit(request, email)
+    code = _generate_code()
+    _store_code(db, email, code, DELETE_ACCOUNT_PURPOSE)
+    _send_code(email, code, DELETE_ACCOUNT_PURPOSE)
+    return {
+        "message": "A verification code has been sent to your email.",
+        "email": email,
+    }
+
+
+@router.post("/verify-account-deletion")
+def verify_account_deletion(
+    payload: DeleteAccountCodeRequest,
+    request: Request,
+    current_donor: Donor = Depends(get_current_donor),
+    db: Session = Depends(get_db),
+):
+    """Check the deletion code against the current donor's email without consuming it."""
+    _check_otp_rate_limit(request, current_donor.email)
+    if not _verify_code(
+        db, current_donor.email, payload.code.strip(), DELETE_ACCOUNT_PURPOSE, consume=False
+    ):
+        raise HTTPException(status_code=400, detail="Invalid or expired code.")
+    return {"message": "Code verified. You may now delete your account.", "verified": True}
+
+
+@router.post("/confirm-account-deletion")
+def confirm_account_deletion(
+    payload: DeleteAccountCodeRequest,
+    request: Request,
+    response: Response,
+    current_donor: Donor = Depends(get_current_donor),
+    db: Session = Depends(get_db),
+):
+    """Verify the code and permanently delete the donor account and its data."""
+    _check_otp_rate_limit(request, current_donor.email)
+    if not _verify_code(
+        db, current_donor.email, payload.code.strip(), DELETE_ACCOUNT_PURPOSE, consume=True
+    ):
+        raise HTTPException(status_code=400, detail="Invalid or expired code.")
+
+    delete_donor_account(db, current_donor)
+
+    refresh = request.cookies.get("refresh_token")
+    if refresh:
+        blacklist_token(refresh)
+    _clear_auth_cookies(response)
+    return {"message": "Account deleted successfully."}

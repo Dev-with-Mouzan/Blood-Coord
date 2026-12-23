@@ -1,6 +1,6 @@
 # Pydantic schemas for Donor
 
-from datetime import date
+from datetime import date, datetime
 from typing import Optional
 
 from uuid import UUID
@@ -67,6 +67,22 @@ class DonorOut(BaseModel):
     eligible_status: bool
     available_to_donate: bool
     email_verified: bool
+
+
+class DonorMeOut(DonorOut):
+    """Own profile response — includes email, unlike public DonorOut."""
+
+    email: str
+
+
+class DonationHistoryItem(BaseModel):
+    id: str
+    date: datetime
+    hospital: str
+    units: int
+    blood_type: str
+    recipient: str
+    status: str
 
 
 class SignupResponse(BaseModel):

@@ -178,6 +178,12 @@ def create_thread(
     if blood_request is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Blood request not found")
 
+    if blood_request.status in ("FULFILLED", "CLOSED"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This blood request is no longer active",
+        )
+
     if role == "requester":
         if blood_request.requester_id != user.id:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not your blood request")

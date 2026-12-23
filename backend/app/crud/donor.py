@@ -1,9 +1,12 @@
 import uuid
+from datetime import date, datetime, timezone
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.security import hash_password
 from app.models.donor import Donor
+from app.models.donation_record import DonationRecord
 from app.schemas.donor import DonorSignup
 
 
@@ -48,3 +51,65 @@ def create_donor(db: Session, donor_in: DonorSignup) -> Donor:
     db.commit()
     db.refresh(donor)
     return donor
+
+
+def record_donation(
+    db: Session,
+    donor_id: int,
+    blood_request,
+    recipient_name: str,
+    completed_at: datetime | None = None,
+) -> DonationRecord | None:
+    """Snapshot a completed donation so it survives requester account deletion."""
+    completed_at = completed_at or datetime.now(timezone.utc)
+    existing = (
+        db.query(DonationRecord)
+        .filter(
+            DonationRecord.donor_id == donor_id,
+            DonationRecord.blood_request_id == blood_request.id,
+        )
+        .first()
+    )
+    if existing:
+        return None
+
+    record = DonationRecord(
+        donor_id=donor_id,
+        blood_request_id=blood_request.id,
+        blood_request_public_id=str(blood_request.public_id),
+        hospital=blood_request.hospital,
+        address=blood_request.address,
+        blood_type=blood_request.blood_type,
+        units=blood_request.units_needed,
+        recipient_name=recipient_name or "",
+        completed_at=completed_at,
+    )
+    db.add(record)
+    return record
+
+
+def get_last_donation_date(db: Session, donor_id: int) -> date | None:
+    """Last donation date derived from the donor's completed donation history."""
+    latest = (
+        db.query(DonationRecord.completed_at)
+        .filter(DonationRecord.donor_id == donor_id)
+        .order_by(DonationRecord.completed_at.desc())
+        .first()
+    )
+    if latest is None or latest[0] is None:
+        return None
+    completed_at = latest[0]
+    if hasattr(completed_at, "date"):
+        return completed_at.date()
+    return None
+
+
+def get_donor_ids_with_recent_donation(db: Session, cutoff: date) -> set[int]:
+    """Donor IDs with a completed donation after the cooldown cutoff."""
+    rows = (
+        db.query(DonationRecord.donor_id)
+        .filter(func.date(DonationRecord.completed_at) > cutoff)
+        .distinct()
+        .all()
+    )
+    return {row[0] for row in rows}
