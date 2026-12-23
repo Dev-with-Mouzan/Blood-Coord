@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { useAuth } from "@/components/auth/auth-context";
 import { AuthGate } from "@/components/auth/auth-gate";
 import { DonorNavbar } from "@/components/ui/donor-navbar";
 import { requestsApi } from "@/lib/requests";
-import type { DonorRequest, DonorProfile } from "@/types";
+import type { BloodRequest, DonorRequest, DonorProfile } from "@/types";
 import {
-  ArrowRight,
   Check,
   ChatCircleDots,
   Clock,
@@ -46,17 +45,9 @@ export default function DonorRequestsPage() {
                       Blood requests
                     </h1>
                     <p className="mt-3 max-w-[54ch] text-sm leading-relaxed text-bone-200/75 md:text-base">
-                      Manage incoming requests and chat with accepted requesters.
+                      Review new requests, accept or decline matches, and chat with accepted requesters.
                     </p>
                   </div>
-
-                  <Link
-                    to="/search"
-                    className="group inline-flex shrink-0 items-center justify-center gap-2 rounded-full border border-bone-50/20 bg-bone-50/10 px-6 py-3.5 text-sm font-semibold text-bone-50 backdrop-blur-md transition-colors hover:border-bone-50/35 hover:bg-bone-50/15"
-                  >
-                    Browse open matches
-                    <ArrowRight size={17} weight="bold" className="transition-transform group-hover:translate-x-0.5" />
-                  </Link>
                 </div>
               </header>
 
@@ -170,17 +161,37 @@ function EmptyState({
   );
 }
 
+interface IncomingDisplayItem {
+  key: string;
+  publicId: string;
+  kind: "request" | "match";
+  blood_type: string;
+  urgency: string;
+  created_at: string;
+  hospital: string;
+  address: string;
+  units_needed: number;
+  requester_name?: string;
+}
+
 function IncomingRequestsList({ onResponded }: { onResponded: () => void }) {
   const [requests, setRequests] = useState<DonorRequest[]>([]);
+  const [matches, setMatches] = useState<BloodRequest[]>([]);
   const [loading, setLoading] = useState(true);
-  const [acceptingId, setAcceptingId] = useState<string | null>(null);
-  const [rejectingId, setRejectingId] = useState<string | null>(null);
+  const [acceptingKey, setAcceptingKey] = useState<string | null>(null);
+  const [rejectingKey, setRejectingKey] = useState<string | null>(null);
 
   const load = useCallback(async (signal?: AbortSignal) => {
     try {
-      setRequests(await requestsApi.listIncoming(signal));
+      const [incoming, openMatches] = await Promise.all([
+        requestsApi.listIncoming(signal),
+        requestsApi.listMatching(signal),
+      ]);
+      setRequests(incoming);
+      setMatches(openMatches);
     } catch {
       setRequests([]);
+      setMatches([]);
     } finally {
       setLoading(false);
     }
@@ -192,38 +203,72 @@ function IncomingRequestsList({ onResponded }: { onResponded: () => void }) {
     return () => controller.abort();
   }, [load]);
 
-  async function handleAccept(publicId: string) {
-    setAcceptingId(publicId);
+  async function handleAccept(item: IncomingDisplayItem) {
+    setAcceptingKey(item.key);
     try {
-      await requestsApi.acceptRequest(publicId);
+      if (item.kind === "request") {
+        await requestsApi.acceptRequest(item.publicId);
+      } else {
+        await requestsApi.respondToMatch(item.publicId, "ACCEPT");
+      }
       await load();
       onResponded();
     } catch {
       // handle silently
     } finally {
-      setAcceptingId(null);
+      setAcceptingKey(null);
     }
   }
 
-  async function handleReject(publicId: string) {
-    setRejectingId(publicId);
+  async function handleReject(item: IncomingDisplayItem) {
+    setRejectingKey(item.key);
     try {
-      await requestsApi.rejectRequest(publicId);
-      load();
+      if (item.kind === "request") {
+        await requestsApi.rejectRequest(item.publicId);
+      } else {
+        await requestsApi.respondToMatch(item.publicId, "REJECT");
+      }
+      await load();
     } catch {
       // handle silently
     } finally {
-      setRejectingId(null);
+      setRejectingKey(null);
     }
   }
+
+  const items: IncomingDisplayItem[] = [
+    ...requests.map((req) => ({
+      key: `request-${req.public_id}`,
+      publicId: req.public_id,
+      kind: "request" as const,
+      blood_type: req.blood_type,
+      urgency: req.urgency,
+      created_at: req.created_at,
+      hospital: req.hospital,
+      address: req.address,
+      units_needed: req.units_needed,
+      requester_name: req.requester_name,
+    })),
+    ...matches.map((match) => ({
+      key: `match-${match.public_id}`,
+      publicId: match.public_id,
+      kind: "match" as const,
+      blood_type: match.blood_type,
+      urgency: match.urgency,
+      created_at: match.created_at,
+      hospital: match.hospital,
+      address: match.address,
+      units_needed: match.units_needed,
+    })),
+  ];
 
   return (
     <section>
       <SectionHeading
         step="01 / Incoming"
         title="Incoming requests"
-        description="Requesters waiting for your response"
-        count={loading ? undefined : requests.length}
+        description="New requests and open matches waiting for your response"
+        count={loading ? undefined : items.length}
       />
       <div className="grid gap-4">
         {loading ? (
@@ -231,60 +276,58 @@ function IncomingRequestsList({ onResponded }: { onResponded: () => void }) {
             <RequestCardSkeleton />
             <RequestCardSkeleton />
           </>
-        ) : requests.length === 0 ? (
+        ) : items.length === 0 ? (
           <EmptyState
             title="No incoming requests"
-            description="You're all caught up. New matches will show up here as soon as they arrive."
-            action={
-              <Link
-                to="/search"
-                className="mt-1 inline-flex items-center gap-2 rounded-full bg-blood-600 px-5 py-2.5 text-sm font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.25)] transition-colors hover:bg-blood-500"
-              >
-                Browse open matches
-                <ArrowRight size={15} weight="bold" />
-              </Link>
-            }
+            description="You're all caught up. New requests will show up here as soon as they arrive."
           />
         ) : (
-          requests.map((req) => {
-            const busy = acceptingId === req.public_id || rejectingId === req.public_id;
+          items.map((item) => {
+            const accepting = acceptingKey === item.key;
+            const rejecting = rejectingKey === item.key;
+            const busy = accepting || rejecting;
             return (
               <article
-                key={req.public_id}
+                key={item.key}
                 className="rounded-[1.25rem] border border-ink-900/10 bg-bone-50 p-5 transition-colors hover:border-blood-600/30 md:p-6"
               >
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-ink-900/10 pb-4">
                   <div className="flex flex-wrap items-center gap-2.5">
                     <span className="inline-flex items-center gap-1.5 rounded-full bg-blood-100 px-3 py-1 text-xs font-semibold text-blood-700">
                       <Drop size={13} weight="fill" />
-                      {req.blood_type}
+                      {item.blood_type}
                     </span>
-                    <UrgencyBadge urgency={req.urgency} />
+                    <UrgencyBadge urgency={item.urgency} />
+                    {item.kind === "match" && (
+                      <span className="rounded-full border border-blood-600/20 bg-blood-50 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-blood-600">
+                        New match
+                      </span>
+                    )}
                   </div>
                   <time className="inline-flex items-center gap-1.5 text-[11px] uppercase tracking-[0.12em] text-ink-400">
                     <Clock size={13} />
-                    {getTimeAgo(req.created_at)}
+                    {getTimeAgo(item.created_at)}
                   </time>
                 </div>
 
                 <div className="mt-4 flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
                   <div className="min-w-0">
                     <h3 className="font-display text-lg font-semibold tracking-tight text-ink-950">
-                      {req.hospital}
+                      {item.hospital}
                     </h3>
                     <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm text-ink-600">
                       <span className="inline-flex items-center gap-1.5">
                         <MapPin size={15} className="shrink-0 text-blood-600" />
-                        {req.address}
+                        {item.address}
                       </span>
                       <span className="inline-flex items-center gap-1.5">
                         <Drop size={15} className="shrink-0 text-blood-600" />
-                        {req.units_needed} {req.units_needed === 1 ? "unit" : "units"}
+                        {item.units_needed} {item.units_needed === 1 ? "unit" : "units"}
                       </span>
-                      {req.requester_name && (
+                      {item.requester_name && (
                         <span className="inline-flex items-center gap-1.5">
                           <User size={15} className="shrink-0 text-ink-400" />
-                          {req.requester_name}
+                          {item.requester_name}
                         </span>
                       )}
                     </div>
@@ -293,11 +336,11 @@ function IncomingRequestsList({ onResponded }: { onResponded: () => void }) {
                   <div className="flex shrink-0 items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => handleAccept(req.public_id)}
+                      onClick={() => handleAccept(item)}
                       disabled={busy}
                       className="inline-flex items-center gap-1.5 rounded-full bg-blood-600 px-4 py-2.5 text-xs font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.25)] transition-colors hover:bg-blood-500 disabled:cursor-not-allowed disabled:opacity-50"
                     >
-                      {acceptingId === req.public_id ? (
+                      {accepting ? (
                         <span className="h-3 w-3 animate-spin rounded-full border-2 border-white/30 border-t-white" />
                       ) : (
                         <Check size={14} weight="bold" />
@@ -306,11 +349,11 @@ function IncomingRequestsList({ onResponded }: { onResponded: () => void }) {
                     </button>
                     <button
                       type="button"
-                      onClick={() => handleReject(req.public_id)}
+                      onClick={() => handleReject(item)}
                       disabled={busy}
                       className="inline-flex items-center gap-1.5 rounded-full border border-ink-900/15 px-4 py-2.5 text-xs font-semibold text-ink-600 transition-colors hover:border-ink-900/30 hover:bg-ink-900/5 disabled:cursor-not-allowed disabled:opacity-50"
                     >
-                      {rejectingId === req.public_id ? (
+                      {rejecting ? (
                         <span className="h-3 w-3 animate-spin rounded-full border-2 border-ink-400/30 border-t-ink-600" />
                       ) : (
                         <X size={14} weight="bold" />

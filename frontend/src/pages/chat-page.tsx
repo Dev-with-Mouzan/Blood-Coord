@@ -95,6 +95,17 @@ export default function ChatPage() {
     setActiveThreadId(threadId);
 
     const unsubscribe = subscribe((frame) => {
+      if (
+        frame.type === "threads_deleted" &&
+        frame.thread_public_ids?.includes(threadId)
+      ) {
+        navigate(
+          role === "donor"
+            ? "/dashboard/donor/chats"
+            : "/dashboard/requester/chats"
+        );
+        return;
+      }
       if (frame.thread_public_id && frame.thread_public_id !== threadId) {
         return;
       }
@@ -120,7 +131,7 @@ export default function ChatPage() {
       setActiveThreadId(null);
       unsubscribe();
     };
-  }, [threadId, setActiveThreadId, subscribe]);
+  }, [threadId, setActiveThreadId, subscribe, navigate, role]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });

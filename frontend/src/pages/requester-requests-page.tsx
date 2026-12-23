@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  ArrowClockwise,
+  CheckCircle,
   ClipboardText,
   Drop,
   Hospital,
@@ -11,6 +13,8 @@ import {
 import { useAuth } from "@/components/auth/auth-context";
 import { AuthGate } from "@/components/auth/auth-gate";
 import { CreateRequestModal } from "@/components/ui/create-request-modal";
+import { DonorFoundModal } from "@/components/ui/donor-found-modal";
+import { DonorSelectionModal } from "@/components/ui/donor-selection-modal";
 import { RequesterNavbar } from "@/components/ui/requester-navbar";
 import { requestsApi } from "@/lib/requests";
 import type { BloodRequest, DonorRequest, RequesterProfile } from "@/types";
@@ -33,6 +37,7 @@ const CONNECTION_STATUS_STYLES: Record<string, string> = {
   PENDING: "border-blue-600/20 bg-blue-50 text-blue-700",
   ACCEPTED: "border-emerald-600/20 bg-emerald-50 text-emerald-700",
   REJECTED: "border-blood-600/20 bg-blood-50 text-blood-700",
+  COMPLETED: "border-ink-900/15 bg-bone-100 text-ink-600",
 };
 
 export default function RequesterRequestsPage() {
@@ -48,6 +53,10 @@ export default function RequesterRequestsPage() {
   const [requestsLoading, setRequestsLoading] = useState(true);
   const [connections, setConnections] = useState<DonorRequest[]>([]);
   const [connectionsLoading, setConnectionsLoading] = useState(true);
+  const [fulfillTarget, setFulfillTarget] = useState<BloodRequest | null>(null);
+  const [fulfilling, setFulfilling] = useState(false);
+  const [fulfillError, setFulfillError] = useState<string | null>(null);
+  const [resendTarget, setResendTarget] = useState<BloodRequest | null>(null);
 
   const loadData = useCallback(async (signal?: AbortSignal) => {
     setRequestsLoading(true);
@@ -80,8 +89,7 @@ export default function RequesterRequestsPage() {
 
   const activeCount = useMemo(
     () =>
-      requests.filter((r) => r.status === "PENDING" || r.status === "MATCHING")
-        .length,
+      requests.filter((r) => r.status === "PENDING").length,
     [requests]
   );
 
@@ -89,6 +97,37 @@ export default function RequesterRequestsPage() {
     () => connections.filter((c) => c.status === "ACCEPTED").length,
     [connections]
   );
+
+  const fulfillDonors = useMemo(
+    () =>
+      fulfillTarget
+        ? connections.filter(
+            (c) =>
+              c.blood_request_public_id === fulfillTarget.public_id &&
+              c.status === "ACCEPTED"
+          )
+        : [],
+    [connections, fulfillTarget]
+  );
+
+  async function handleConfirmFulfilled(donorPublicId?: string) {
+    if (!fulfillTarget) return;
+    setFulfilling(true);
+    setFulfillError(null);
+    try {
+      await requestsApi.updateStatus(
+        fulfillTarget.public_id,
+        "FULFILLED",
+        donorPublicId
+      );
+      setFulfillTarget(null);
+      setRefreshKey((k) => k + 1);
+    } catch {
+      setFulfillError("Could not mark the donor as found. Please try again.");
+    } finally {
+      setFulfilling(false);
+    }
+  }
 
   return (
     <AuthGate>
@@ -159,12 +198,28 @@ export default function RequesterRequestsPage() {
                 loading={requestsLoading}
                 connections={connections}
                 onNewRequest={() => setShowCreateModal(true)}
+                onMarkDonorFound={(req) => {
+                  setFulfillError(null);
+                  setFulfillTarget(req);
+                }}
+                onResend={(req) => setResendTarget(req)}
               />
 
               {/* Donor Responses / Connection Status */}
               <ConnectionStatusList
                 connections={connections}
                 loading={connectionsLoading}
+                pendingRequestIds={new Set(
+                  requests
+                    .filter((r) => r.status === "PENDING")
+                    .map((r) => r.public_id)
+                )}
+                onResend={(conn) => {
+                  const req = requests.find(
+                    (r) => r.public_id === conn.blood_request_public_id
+                  );
+                  if (req) setResendTarget(req);
+                }}
               />
             </div>
           )}
@@ -180,6 +235,29 @@ export default function RequesterRequestsPage() {
           }}
         />
       )}
+
+      <DonorFoundModal
+        request={fulfillTarget}
+        donors={fulfillDonors}
+        submitting={fulfilling}
+        error={fulfillError}
+        onConfirm={handleConfirmFulfilled}
+        onCancel={() => {
+          setFulfillTarget(null);
+          setFulfillError(null);
+        }}
+      />
+
+      {resendTarget && (
+        <DonorSelectionModal
+          requestPublicId={resendTarget.public_id}
+          onNotified={() => setRefreshKey((k) => k + 1)}
+          onClose={() => {
+            setResendTarget(null);
+            setRefreshKey((k) => k + 1);
+          }}
+        />
+      )}
     </AuthGate>
   );
 }
@@ -189,11 +267,15 @@ function RequesterRequestsList({
   loading,
   connections,
   onNewRequest,
+  onMarkDonorFound,
+  onResend,
 }: {
   requests: BloodRequest[];
   loading: boolean;
   connections: DonorRequest[];
   onNewRequest: () => void;
+  onMarkDonorFound: (req: BloodRequest) => void;
+  onResend: (req: BloodRequest) => void;
 }) {
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("ALL");
@@ -203,6 +285,19 @@ function RequesterRequestsList({
     for (const conn of connections) {
       if (conn.status === "ACCEPTED") {
         map.set(conn.blood_request_public_id, conn);
+      }
+    }
+    return map;
+  }, [connections]);
+
+  const rejectedCountsByRequest = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const conn of connections) {
+      if (conn.status === "REJECTED") {
+        map.set(
+          conn.blood_request_public_id,
+          (map.get(conn.blood_request_public_id) ?? 0) + 1
+        );
       }
     }
     return map;
@@ -347,6 +442,7 @@ function RequesterRequestsList({
                   <th className="px-6 py-3.5">Urgency</th>
                   <th className="px-6 py-3.5">Status</th>
                   <th className="px-6 py-3.5">Posted</th>
+                  <th className="px-6 py-3.5">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-ink-900/8">
@@ -389,6 +485,14 @@ function RequesterRequestsList({
                     <td className="whitespace-nowrap px-6 py-4 tabular-nums text-ink-500">
                       {new Date(req.created_at).toLocaleDateString()}
                     </td>
+                    <td className="whitespace-nowrap px-6 py-4">
+                      <RequestActions
+                        req={req}
+                        rejectedCount={rejectedCountsByRequest.get(req.public_id) ?? 0}
+                        onMarkDonorFound={onMarkDonorFound}
+                        onResend={onResend}
+                      />
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -419,7 +523,7 @@ function RequesterRequestsList({
                     {req.displayStatus}
                   </span>
                 </div>
-                <div className="mt-2.5">
+                <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
                   <span
                     className={`inline-flex rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
                       URGENCY_STYLES[req.urgency] ||
@@ -428,6 +532,12 @@ function RequesterRequestsList({
                   >
                     {req.urgency}
                   </span>
+                  <RequestActions
+                    req={req}
+                    rejectedCount={rejectedCountsByRequest.get(req.public_id) ?? 0}
+                    onMarkDonorFound={onMarkDonorFound}
+                    onResend={onResend}
+                  />
                 </div>
               </div>
             ))}
@@ -438,12 +548,54 @@ function RequesterRequestsList({
   );
 }
 
+function RequestActions({
+  req,
+  rejectedCount,
+  onMarkDonorFound,
+  onResend,
+}: {
+  req: BloodRequest;
+  rejectedCount: number;
+  onMarkDonorFound: (req: BloodRequest) => void;
+  onResend: (req: BloodRequest) => void;
+}) {
+  if (req.status !== "PENDING") {
+    return <span className="text-xs text-ink-400">—</span>;
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <button
+        type="button"
+        onClick={() => onMarkDonorFound(req)}
+        className="inline-flex items-center gap-1.5 rounded-full bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-500"
+      >
+        <CheckCircle size={14} weight="fill" />
+        Donor Found
+      </button>
+      {rejectedCount > 0 ? (
+        <button
+          type="button"
+          onClick={() => onResend(req)}
+          className="inline-flex items-center gap-1.5 rounded-full border border-blood-600/20 bg-blood-50 px-3.5 py-1.5 text-xs font-semibold text-blood-700 transition-colors hover:bg-blood-100"
+        >
+          <ArrowClockwise size={14} weight="bold" />
+          Send Again
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
 function ConnectionStatusList({
   connections,
   loading,
+  pendingRequestIds,
+  onResend,
 }: {
   connections: DonorRequest[];
   loading: boolean;
+  pendingRequestIds: Set<string>;
+  onResend: (conn: DonorRequest) => void;
 }) {
   return (
     <section className="overflow-hidden rounded-[14px] border border-ink-900/10 bg-bone-50">
@@ -490,6 +642,7 @@ function ConnectionStatusList({
                   <th className="px-6 py-3.5">Hospital</th>
                   <th className="px-6 py-3.5">Status</th>
                   <th className="px-6 py-3.5">Sent</th>
+                  <th className="px-6 py-3.5">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-ink-900/8">
@@ -500,12 +653,14 @@ function ConnectionStatusList({
                         <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-blood-600/15 bg-blood-50 font-display text-xs font-bold text-blood-700">
                           {conn.blood_type}
                         </span>
-                        <span className="font-medium text-ink-800">Matched donor</span>
+                        <span className="font-medium text-ink-800">
+                          {conn.donor_name || "Matched donor"}
+                        </span>
                       </span>
                     </td>
                     <td className="px-6 py-4">
                       <span className="inline-flex items-center rounded-full border border-blood-600/20 bg-blood-50 px-2.5 py-0.5 text-xs font-semibold text-blood-700">
-                        {conn.blood_type}
+                        {conn.donor_blood_group || conn.blood_type}
                       </span>
                     </td>
                     <td className="px-6 py-4 font-medium text-ink-700">{conn.hospital}</td>
@@ -520,11 +675,27 @@ function ConnectionStatusList({
                           ? "Accepted"
                           : conn.status === "REJECTED"
                             ? "Rejected"
-                            : "Pending"}
+                            : conn.status === "COMPLETED"
+                              ? "Completed"
+                              : "Pending"}
                       </span>
                     </td>
                     <td className="whitespace-nowrap px-6 py-4 tabular-nums text-ink-500">
                       {new Date(conn.created_at).toLocaleDateString()}
+                    </td>
+                    <td className="whitespace-nowrap px-6 py-4">
+                      {conn.status === "REJECTED" && pendingRequestIds.has(conn.blood_request_public_id) ? (
+                        <button
+                          type="button"
+                          onClick={() => onResend(conn)}
+                          className="inline-flex items-center gap-1.5 rounded-full border border-blood-600/20 bg-blood-50 px-3 py-1.5 text-xs font-semibold text-blood-700 transition-colors hover:bg-blood-100"
+                        >
+                          <ArrowClockwise size={14} weight="bold" />
+                          Send Again
+                        </button>
+                      ) : (
+                        <span className="text-xs text-ink-400">—</span>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -539,7 +710,8 @@ function ConnectionStatusList({
                 <div className="flex items-start justify-between gap-3">
                   <div>
                     <p className="text-sm font-semibold text-ink-950">
-                      Matched donor ({conn.blood_type})
+                      {conn.donor_name || "Matched donor"} (
+                      {conn.donor_blood_group || conn.blood_type})
                     </p>
                     <p className="mt-0.5 text-xs text-ink-500">
                       {conn.hospital} · {new Date(conn.created_at).toLocaleDateString()}
@@ -555,9 +727,23 @@ function ConnectionStatusList({
                       ? "Accepted"
                       : conn.status === "REJECTED"
                         ? "Rejected"
-                        : "Pending"}
+                        : conn.status === "COMPLETED"
+                          ? "Completed"
+                          : "Pending"}
                   </span>
                 </div>
+                {conn.status === "REJECTED" && pendingRequestIds.has(conn.blood_request_public_id) ? (
+                  <div className="mt-3 flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => onResend(conn)}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-blood-600/20 bg-blood-50 px-3.5 py-1.5 text-xs font-semibold text-blood-700 transition-colors hover:bg-blood-100"
+                    >
+                      <ArrowClockwise size={14} weight="bold" />
+                      Send Again
+                    </button>
+                  </div>
+                ) : null}
               </div>
             ))}
           </div>

@@ -41,6 +41,11 @@ export default function RequesterChatsPage() {
 
     loadThreads(controller.signal);
     const unsubscribe = subscribe((frame) => {
+      if (frame.type === "threads_deleted" && frame.thread_public_ids) {
+        const removed = new Set(frame.thread_public_ids);
+        setThreads((prev) => prev.filter((t) => !removed.has(t.public_id)));
+        return;
+      }
       if (frame.type === "message" && frame.message && frame.thread_public_id) {
         const incoming = frame.message;
         const targetId = frame.thread_public_id;

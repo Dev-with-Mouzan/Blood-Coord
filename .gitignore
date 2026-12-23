@@ -16,6 +16,7 @@ coverage/
 .DS_Store
 
 tests/
+!backend/tests/
 
 # Frontend
 node_modules/

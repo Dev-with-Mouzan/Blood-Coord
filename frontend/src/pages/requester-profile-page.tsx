@@ -8,6 +8,7 @@ import {
   Pencil,
   Shield,
   SignOut,
+  Trash,
   User,
   X,
 } from "@phosphor-icons/react";
@@ -15,6 +16,7 @@ import {
 import { useAuth } from "@/components/auth/auth-context";
 import { AuthGate } from "@/components/auth/auth-gate";
 import { ConfirmModal } from "@/components/ui/confirm-modal";
+import { DeleteAccountModal } from "@/components/ui/delete-account-modal";
 import { RequesterNavbar } from "@/components/ui/requester-navbar";
 import { api } from "@/lib/api";
 import type { RequesterProfile } from "@/types";
@@ -39,6 +41,7 @@ export default function RequesterProfilePage() {
   const [saved, setSaved] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [showLogout, setShowLogout] = useState(false);
+  const [showDeleteAccount, setShowDeleteAccount] = useState(false);
   const [formData, setFormData] = useState({
     name: requester?.name || "",
     address: requester?.address || "",
@@ -329,6 +332,15 @@ export default function RequesterProfilePage() {
                     <SignOut size={17} weight="bold" />
                     Sign out
                   </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowDeleteAccount(true)}
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-[12px] border border-blood-600/25 bg-blood-50/70 px-5 py-3 text-sm font-semibold text-blood-700 transition-colors hover:border-blood-600/50 hover:bg-blood-50"
+                  >
+                    <Trash size={17} weight="bold" />
+                    Delete Account
+                  </button>
                 </aside>
               </div>
             </div>
@@ -348,6 +360,17 @@ export default function RequesterProfilePage() {
           navigate("/");
         }}
         onCancel={() => setShowLogout(false)}
+      />
+
+      <DeleteAccountModal
+        open={showDeleteAccount}
+        role="requester"
+        onClose={() => setShowDeleteAccount(false)}
+        onDeleted={() => {
+          setShowDeleteAccount(false);
+          logout();
+          navigate("/");
+        }}
       />
     </AuthGate>
   );

@@ -21,6 +21,7 @@ export interface WsMessagePayload {
 export interface WsFrame {
   type?: string;
   thread_public_id?: string;
+  thread_public_ids?: string[];
   message?: WsMessagePayload;
   detail?: string;
 }

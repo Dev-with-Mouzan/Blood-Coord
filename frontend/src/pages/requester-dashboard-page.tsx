@@ -72,8 +72,7 @@ export default function RequesterDashboardPage() {
 
   const activeCount = useMemo(
     () =>
-      requests.filter((r) => r.status === "PENDING" || r.status === "MATCHING")
-        .length,
+      requests.filter((r) => r.status === "PENDING").length,
     [requests]
   );
 

@@ -1,7 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
 import {
-  ArrowRight,
   CalendarBlank,
   CheckCircle,
   ClipboardText,
@@ -283,13 +281,6 @@ export default function DonorHistoryPage() {
                     <p className="mt-1.5 max-w-sm text-sm leading-relaxed text-ink-500">
                       Once you respond to a request and complete a donation, your verified record will appear here.
                     </p>
-                    <Link
-                      to="/search"
-                      className="group mt-6 inline-flex items-center gap-2 rounded-full bg-blood-600 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blood-500"
-                    >
-                      Find matching requests
-                      <ArrowRight size={16} weight="bold" className="transition-transform group-hover:translate-x-0.5" />
-                    </Link>
                   </div>
                 ) : filteredHistory.length === 0 ? (
                   <div className="px-6 py-12 text-center">

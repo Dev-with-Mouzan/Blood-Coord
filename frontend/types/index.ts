@@ -32,6 +32,7 @@ export interface DonorProfile {
   age: number;
   gender: string;
   blood_group: BloodGroup;
+  email: string;
   address: string;
   weight?: number | null;
   health_status?: string | null;
@@ -51,6 +52,7 @@ export interface RequesterSignup {
 export interface RequesterProfile {
   public_id: string;
   name: string;
+  email: string;
   address: string;
   email_verified: boolean;
 }
@@ -112,5 +114,7 @@ export interface DonorRequest {
   urgency: string;
   status: DonorRequestStatus;
   requester_name: string;
+  donor_name?: string;
+  donor_blood_group?: string;
   created_at: string;
 }

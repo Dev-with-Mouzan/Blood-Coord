@@ -8,7 +8,6 @@ const baseColumns = [
     links: [
       { label: "For donors", href: "/signup-donor" },
       { label: "For requesters", href: "/signup-requester" },
-      { label: "Browse requests", href: "/search" },
     ],
   },
   {

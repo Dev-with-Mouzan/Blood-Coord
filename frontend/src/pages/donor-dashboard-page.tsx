@@ -36,7 +36,7 @@ export default function DonorDashboardPage() {
   useEffect(() => {
     const controller = new AbortController();
     api
-      .get<Notification[]>("/donors/me/notifications", null, controller.signal)
+      .get<Notification[]>("/donors/me/notifications", controller.signal)
       .then((data) => setNotifications(Array.isArray(data) ? data : []))
       .catch(() => setNotifications([]))
       .finally(() => setLoadingNotifications(false));
@@ -46,7 +46,7 @@ export default function DonorDashboardPage() {
   useEffect(() => {
     const controller = new AbortController();
     api
-      .get<DonationHistoryItem[]>("/donors/me/donation-history", null, controller.signal)
+      .get<DonationHistoryItem[]>("/donors/me/donation-history", controller.signal)
       .then((data) => setDonationHistory(Array.isArray(data) ? data : []))
       .catch(() => setDonationHistory([]))
       .finally(() => setLoadingHistory(false));
@@ -106,7 +106,7 @@ export default function DonorDashboardPage() {
               </header>
 
               <section className="overflow-hidden rounded-[1.25rem] border border-blood-100 bg-blood-50">
-                <div className="grid items-center gap-4 p-5 md:grid-cols-[minmax(0,1fr)_auto] md:px-7 md:py-6">
+                <div className="flex items-center gap-4 p-5 md:px-7 md:py-6">
                   <div className="flex items-center gap-4">
                     <span
                       className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.25)] ${
@@ -130,13 +130,6 @@ export default function DonorDashboardPage() {
                       </p>
                     </div>
                   </div>
-                  <Link
-                    to="/search"
-                    className="group inline-flex items-center justify-center gap-2 rounded-full bg-blood-600 px-6 py-3.5 text-sm font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.25)] transition-colors hover:bg-blood-500 active:translate-y-[1px]"
-                  >
-                    Find matching requests
-                    <ArrowRight size={18} weight="bold" className="transition-transform group-hover:translate-x-0.5" />
-                  </Link>
                 </div>
               </section>
 

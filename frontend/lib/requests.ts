@@ -8,6 +8,7 @@ export interface DonorInfo {
   address: string;
   eligible_status: boolean;
   available_to_donate: boolean;
+  previous_status?: string | null;
 }
 
 export interface AvailableDonorsResponse {
@@ -23,6 +24,19 @@ export const requestsApi = {
 
   async listMine(signal?: AbortSignal): Promise<BloodRequest[]> {
     return api.get<BloodRequest[]>("/requests/me", signal);
+  },
+
+  async updateStatus(
+    requestPublicId: string,
+    status: "FULFILLED" | "CLOSED",
+    donorPublicId?: string,
+    signal?: AbortSignal
+  ): Promise<BloodRequest> {
+    return api.patch<BloodRequest>(
+      `/requests/${requestPublicId}/status`,
+      { status, ...(donorPublicId ? { donor_public_id: donorPublicId } : {}) },
+      signal
+    );
   },
 
   async getAvailableDonors(requestPublicId: string, signal?: AbortSignal): Promise<AvailableDonorsResponse> {
@@ -43,6 +57,22 @@ export const requestsApi = {
       donor_public_id: donorPublicId,
     });
     return api.post<DonorRequest>(`/donor-requests?${params.toString()}`, {}, signal);
+  },
+
+  async listMatching(signal?: AbortSignal): Promise<BloodRequest[]> {
+    return api.get<BloodRequest[]>("/donors/me/matching-requests", signal);
+  },
+
+  async respondToMatch(
+    bloodRequestPublicId: string,
+    action: "ACCEPT" | "REJECT",
+    signal?: AbortSignal
+  ): Promise<{ status: string; blood_request_public_id: string }> {
+    return api.post(
+      `/donors/me/matching-requests/${bloodRequestPublicId}/respond`,
+      { action },
+      signal
+    );
   },
 
   async listIncoming(signal?: AbortSignal): Promise<DonorRequest[]> {

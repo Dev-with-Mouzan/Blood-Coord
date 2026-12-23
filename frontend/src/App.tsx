@@ -21,7 +21,6 @@ const RequesterDashboardPage = lazy(() => import("./pages/requester-dashboard-pa
 const RequesterProfilePage = lazy(() => import("./pages/requester-profile-page"));
 const RequesterRequestsPage = lazy(() => import("./pages/requester-requests-page"));
 const RequesterChatsPage = lazy(() => import("./pages/requester-chats-page"));
-const SearchPage = lazy(() => import("./pages/search-page"));
 const VerifyEmailPage = lazy(() => import("./pages/verify-email-page"));
 const ChatPage = lazy(() => import("./pages/chat-page"));
 
@@ -134,9 +133,6 @@ export function App() {
               <Route path="chats" element={<RequesterChatsPage />} />
             </Route>
 
-            <Route path="/search" element={
-              <AuthRequired><SearchPage /></AuthRequired>
-            } />
             <Route path="/chat/:chatId" element={
               <AuthRequired><ChatPage /></AuthRequired>
             } />
