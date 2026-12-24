@@ -21,7 +21,7 @@ def get_or_create_thread(db: Session, donor_id: int, requester_id: int, blood_re
         return thread
 
     # Use raw SQL INSERT with ON CONFLICT to handle race condition
-    new_public_id = uuid.uuid4()
+    new_public_id = str(uuid.uuid4())
     try:
         db.execute(
             text(

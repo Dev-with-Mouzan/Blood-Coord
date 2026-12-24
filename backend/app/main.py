@@ -32,6 +32,16 @@ logger = logging.getLogger(__name__)
 # In production, use `alembic upgrade head` instead.
 ensure_email_auth_schema()
 Base.metadata.create_all(bind=engine)
+try:
+    with engine.begin() as _conn:
+        if engine.dialect.name == "postgresql":
+            _conn.execute(
+                __import__("sqlalchemy").text(
+                    "UPDATE chat_threads SET public_id = gen_random_uuid() WHERE public_id IS NULL"
+                )
+            )
+except Exception:
+    pass
 backfill_donation_records()
 
 app = FastAPI(title="Blood Coord API", version="0.1.0")
