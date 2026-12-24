@@ -30,6 +30,8 @@ class Settings(BaseSettings):
     SMTP_FROM_NAME: str = "BloodCoord"
     SMTP_USE_TLS: bool = True
     SMTP_USE_SSL: bool = False
+    BREVO_API_KEY: str = ""
+    RESEND_API_KEY: str = ""
     EMAIL_LOG_TO_TERMINAL: bool = True
 
     model_config = SettingsConfigDict(

@@ -40,3 +40,7 @@ services:
         value: "false"
       - key: SMTP_USE_SSL
         value: "true"
+      - key: BREVO_API_KEY
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
