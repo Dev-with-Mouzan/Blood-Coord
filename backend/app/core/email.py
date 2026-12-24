@@ -188,7 +188,8 @@ def send_otp_email(email: str, code: str, purpose: str) -> None:
     message.add_alternative(_build_otp_html(code, purpose), subtype="html")
 
     ssl_context = ssl.create_default_context()
-    if settings.SMTP_USE_SSL:
+    smtp_password = settings.SMTP_PASSWORD.replace(" ", "")
+    if settings.SMTP_USE_SSL or settings.SMTP_PORT == 465:
         with smtplib.SMTP_SSL(
             settings.SMTP_HOST,
             settings.SMTP_PORT,
@@ -196,7 +197,7 @@ def send_otp_email(email: str, code: str, purpose: str) -> None:
             context=ssl_context,
         ) as smtp:
             if settings.SMTP_USERNAME:
-                smtp.login(settings.SMTP_USERNAME, settings.SMTP_PASSWORD)
+                smtp.login(settings.SMTP_USERNAME, smtp_password)
             smtp.send_message(message)
         return
 
@@ -204,5 +205,5 @@ def send_otp_email(email: str, code: str, purpose: str) -> None:
         if settings.SMTP_USE_TLS:
             smtp.starttls(context=ssl_context)
         if settings.SMTP_USERNAME:
-            smtp.login(settings.SMTP_USERNAME, settings.SMTP_PASSWORD)
+            smtp.login(settings.SMTP_USERNAME, smtp_password)
         smtp.send_message(message)

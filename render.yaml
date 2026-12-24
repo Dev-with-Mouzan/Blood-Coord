@@ -1,0 +1,67 @@
+databases:
+  - name: bloodcoord-db
+    plan: free
+    databaseName: bloodbank
+    user: bloodcoord
+
+services:
+  - type: web
+    name: bloodcoord-api
+    runtime: docker
+    plan: free
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: bloodcoord-db
+          property: connectionString
+      - key: SECRET_KEY
+        generateValue: true
+      - key: REFRESH_SECRET_KEY
+        generateValue: true
+      - key: ALGORITHM
+        value: HS256
+      - key: ACCESS_TOKEN_EXPIRE_MINUTES
+        value: "30"
+      - key: REFRESH_TOKEN_EXPIRE_MINUTES
+        value: "10080"
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: COOKIE_SAMESITE
+        value: none
+      - key: CORS_ORIGINS
+        value: '["https://bloodcoord-web.onrender.com"]'
+      - key: EMAIL_LOG_TO_TERMINAL
+        value: "true"
+      - key: SMTP_HOST
+        value: smtp.gmail.com
+      - key: SMTP_PORT
+        value: "465"
+      - key: SMTP_USERNAME
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: SMTP_FROM_EMAIL
+        sync: false
+      - key: SMTP_FROM_NAME
+        value: BloodCoord
+      - key: SMTP_USE_TLS
+        value: "false"
+      - key: SMTP_USE_SSL
+        value: "true"
+
+  - type: web
+    name: bloodcoord-web
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm ci && npx vite build
+    staticPublishPath: dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: VITE_API_URL
+        value: https://bloodcoord-api.onrender.com

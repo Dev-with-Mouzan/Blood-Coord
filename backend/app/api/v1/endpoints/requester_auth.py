@@ -123,16 +123,18 @@ def _verify_code(db: Session, email: str, code: str, purpose: str, consume: bool
 
 def _set_auth_cookies(response: Response, access_token: str, refresh_token: str) -> None:
     response.set_cookie("access_token", access_token, httponly=True, secure=settings.COOKIE_SECURE,
-                        samesite="lax", max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+                        samesite=settings.COOKIE_SAMESITE, max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
                         domain=settings.COOKIE_DOMAIN)
     response.set_cookie("refresh_token", refresh_token, httponly=True, secure=settings.COOKIE_SECURE,
-                        samesite="lax", max_age=settings.REFRESH_TOKEN_EXPIRE_MINUTES * 60,
+                        samesite=settings.COOKIE_SAMESITE, max_age=settings.REFRESH_TOKEN_EXPIRE_MINUTES * 60,
                         domain=settings.COOKIE_DOMAIN, path="/api/v1/requester-auth/refresh")
 
 
 def _clear_auth_cookies(response: Response) -> None:
-    response.delete_cookie("access_token", domain=settings.COOKIE_DOMAIN)
-    response.delete_cookie("refresh_token", domain=settings.COOKIE_DOMAIN, path="/api/v1/requester-auth/refresh")
+    response.delete_cookie("access_token", domain=settings.COOKIE_DOMAIN,
+                           secure=settings.COOKIE_SECURE, samesite=settings.COOKIE_SAMESITE)
+    response.delete_cookie("refresh_token", domain=settings.COOKIE_DOMAIN, path="/api/v1/requester-auth/refresh",
+                           secure=settings.COOKIE_SECURE, samesite=settings.COOKIE_SAMESITE)
 
 
 @router.post("/signup", response_model=RequesterSignupResponse, status_code=201)

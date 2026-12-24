@@ -20,6 +20,7 @@ class Settings(BaseSettings):
         "http://127.0.0.1:3000",
     ]
     COOKIE_SECURE: bool = False  # Set True in production (HTTPS)
+    COOKIE_SAMESITE: str = "lax"  # Set "none" if frontend and backend are on different domains (with COOKIE_SECURE=True)
     COOKIE_DOMAIN: str | None = None
     SMTP_HOST: str = ""
     SMTP_PORT: int = 587
@@ -48,6 +49,8 @@ class Settings(BaseSettings):
             errors.append("REFRESH_SECRET_KEY is required — use a different value than SECRET_KEY")
         if errors:
             raise ValueError("; ".join(errors))
+        if self.DATABASE_URL.startswith("postgres://"):
+            self.DATABASE_URL = self.DATABASE_URL.replace("postgres://", "postgresql://", 1)
         if self.ACCESS_TOKEN_EXPIRE_MINUTES < 30:
             self.ACCESS_TOKEN_EXPIRE_MINUTES = 30
         return self

@@ -10,6 +10,7 @@ import type {
 } from "@/types";
 
 const ROLE_KEY = "bc_role";
+const API_BASE = ((import.meta as { env?: Record<string, string> }).env?.VITE_API_URL ?? "").replace(/\/+$/, "");
 
 type Role = "donor" | "requester";
 
@@ -71,7 +72,7 @@ function getCsrfToken(): string {
 async function ensureCsrfToken(): Promise<string> {
   let token = getCsrfToken();
   if (!token) {
-    await window.fetch("/health", { credentials: "include", cache: "no-store" });
+    await window.fetch(`${API_BASE}/health`, { credentials: "include", cache: "no-store" });
     token = getCsrfToken();
   }
   return token;
@@ -85,7 +86,11 @@ async function fetchWithCsrf(url: string, options: RequestInit = {}): Promise<Re
       headers.set("X-CSRF-Token", csrfToken);
     }
   }
-  return window.fetch(url, { ...options, headers, credentials: "include" });
+  return window.fetch(url.startsWith("/") ? `${API_BASE}${url}` : url, {
+    ...options,
+    headers,
+    credentials: "include",
+  });
 }
 
 export const authApi = {

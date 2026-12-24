@@ -122,7 +122,7 @@ class CSRFMiddleware(BaseHTTPMiddleware):
                 value=csrf_token,
                 httponly=False,
                 secure=settings.COOKIE_SECURE,
-                samesite="lax",
+                samesite=settings.COOKIE_SAMESITE,
                 max_age=3600,
                 domain=settings.COOKIE_DOMAIN,
             )
