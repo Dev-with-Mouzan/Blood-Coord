@@ -39,7 +39,11 @@ def _to_out(dr) -> DonorRequestOut:
         requester_name=dr.requester.name if dr.requester else "",
         donor_name=dr.donor.name if dr.donor else "",
         donor_blood_group=dr.donor.blood_group if dr.donor else "",
-        created_at=dr.created_at,
+        created_at=(
+            dr.created_at.replace(tzinfo=timezone.utc)
+            if dr.created_at and dr.created_at.tzinfo is None
+            else dr.created_at
+        ),
     )
 
 
