@@ -200,14 +200,7 @@ function IncomingRequestsList({ onResponded }: { onResponded: () => void }) {
   useEffect(() => {
     const controller = new AbortController();
     load(controller.signal);
-    const interval = window.setInterval(() => load(), 10000);
-    const onFocus = () => load();
-    window.addEventListener("focus", onFocus);
-    return () => {
-      controller.abort();
-      window.clearInterval(interval);
-      window.removeEventListener("focus", onFocus);
-    };
+    return () => controller.abort();
   }, [load]);
 
   async function handleAccept(item: IncomingDisplayItem) {
@@ -396,14 +389,7 @@ function AcceptedRequestsList({ refreshKey }: { refreshKey: number }) {
   useEffect(() => {
     const controller = new AbortController();
     load(controller.signal);
-    const interval = window.setInterval(() => load(), 10000);
-    const onFocus = () => load();
-    window.addEventListener("focus", onFocus);
-    return () => {
-      controller.abort();
-      window.clearInterval(interval);
-      window.removeEventListener("focus", onFocus);
-    };
+    return () => controller.abort();
   }, [load, refreshKey]);
 
   return (
@@ -479,14 +465,9 @@ function AcceptedRequestsList({ refreshKey }: { refreshKey: number }) {
   );
 }
 
-function parseUtcDate(dateStr: string): Date {
-  const hasTimezone = /(?:Z|[+-]\d{2}:\d{2})$/i.test(dateStr);
-  return new Date(hasTimezone ? dateStr : `${dateStr}Z`);
-}
-
 function getTimeAgo(dateStr: string): string {
-  const date = parseUtcDate(dateStr);
-  const seconds = Math.max(0, Math.floor((Date.now() - date.getTime()) / 1000));
+  const date = new Date(dateStr);
+  const seconds = Math.floor((Date.now() - date.getTime()) / 1000);
   if (seconds < 60) return "Just now";
   const minutes = Math.floor(seconds / 60);
   if (minutes < 60) return `${minutes}m ago`;

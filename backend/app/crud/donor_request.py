@@ -63,12 +63,7 @@ def resend_donor_request(
 def get_incoming_requests_for_donor(db: Session, donor_id: int) -> list[DonorRequest]:
     return (
         db.query(DonorRequest)
-        .join(BloodRequest, DonorRequest.blood_request_id == BloodRequest.id)
-        .filter(
-            DonorRequest.donor_id == donor_id,
-            DonorRequest.status == "PENDING",
-            BloodRequest.status == "PENDING",
-        )
+        .filter(DonorRequest.donor_id == donor_id, DonorRequest.status == "PENDING")
         .order_by(DonorRequest.created_at.desc())
         .all()
     )
@@ -77,12 +72,7 @@ def get_incoming_requests_for_donor(db: Session, donor_id: int) -> list[DonorReq
 def get_accepted_requests_for_donor(db: Session, donor_id: int) -> list[DonorRequest]:
     return (
         db.query(DonorRequest)
-        .join(BloodRequest, DonorRequest.blood_request_id == BloodRequest.id)
-        .filter(
-            DonorRequest.donor_id == donor_id,
-            DonorRequest.status == "ACCEPTED",
-            BloodRequest.status == "PENDING",
-        )
+        .filter(DonorRequest.donor_id == donor_id, DonorRequest.status == "ACCEPTED")
         .order_by(DonorRequest.created_at.desc())
         .all()
     )
