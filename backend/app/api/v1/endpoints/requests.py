@@ -151,8 +151,19 @@ def notify_selected_donors(
     if not donor_public_ids:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No donors selected")
 
-    donors = db.query(Donor).filter(Donor.public_id.in_(donor_public_ids)).all()
+    compatible_groups = BLOOD_COMPATIBILITY.get(blood_request.blood_type, [])
     on_cooldown = donors_on_cooldown(db)
+
+    donors = (
+        db.query(Donor)
+        .filter(
+            Donor.public_id.in_(donor_public_ids),
+            Donor.blood_group.in_(compatible_groups),
+            Donor.eligible_status.is_(True),
+            Donor.available_to_donate.is_(True),
+        )
+        .all()
+    )
 
     urgency_label = " urgently" if blood_request.urgency in ("CRITICAL", "URGENT") else ""
     notified = 0

@@ -209,3 +209,38 @@ def reject_request(
     db.commit()
 
     return _to_out(donor_request)
+
+
+@router.delete("/{donor_request_public_id}")
+def withdraw_request(
+    donor_request_public_id: str,
+    current_requester: Requester = Depends(get_current_requester),
+    db: Session = Depends(get_db),
+):
+    donor_request = get_donor_request_by_public_id(db, donor_request_public_id)
+    if not donor_request:
+        raise HTTPException(status_code=404, detail="Request not found")
+    if donor_request.requester_id != current_requester.id:
+        raise HTTPException(status_code=403, detail="Not your request")
+    if donor_request.status == "COMPLETED":
+        raise HTTPException(
+            status_code=400,
+            detail="Completed donations cannot be withdrawn",
+        )
+
+    hospital = donor_request.blood_request.hospital if donor_request.blood_request else "the hospital"
+    donor_id = donor_request.donor_id
+    blood_request_id = donor_request.blood_request_id
+
+    db.delete(donor_request)
+    db.add(
+        Notification(
+            donor_id=donor_id,
+            title="Request withdrawn",
+            message=f"The blood request at {hospital} has been withdrawn by the requester.",
+            type="request",
+            blood_request_id=blood_request_id,
+        )
+    )
+    db.commit()
+    return {"message": "Request withdrawn successfully"}
