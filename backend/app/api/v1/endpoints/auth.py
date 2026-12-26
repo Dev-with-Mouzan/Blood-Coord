@@ -174,14 +174,17 @@ def signup_donor(request: Request, donor_in: DonorSignup, db: Session = Depends(
 def login(request: Request, response: Response, form_data: OAuth2PasswordRequestForm = Depends(),
           db: Session = Depends(get_db)):
     client_ip = get_client_ip(request)
+    email = _normalize_login_email(form_data.username)
     check_rate_limit(f"login:{client_ip}")
-    donor = get_donor_by_email(db, _normalize_login_email(form_data.username))
+    check_rate_limit(f"login_email:{email}")
+    donor = get_donor_by_email(db, email)
     if not donor or not verify_password(form_data.password, donor.hashed_password):
         raise HTTPException(status_code=401, detail="Incorrect email or password",
                             headers={"WWW-Authenticate": "Bearer"})
     if not donor.email_verified:
         raise HTTPException(status_code=403, detail="Email verification required. Please verify your email before signing in.")
     reset_rate_limit(f"login:{client_ip}")
+    reset_rate_limit(f"login_email:{email}")
     token_data = {"sub": str(donor.public_id), "role": "donor"}
     access_token = create_access_token(data=token_data)
     refresh_token = create_refresh_token(data=token_data)

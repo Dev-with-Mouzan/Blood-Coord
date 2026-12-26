@@ -26,6 +26,7 @@ from app.models.donor import Donor
 from app.models.requester import Requester
 from app.models.chat import Message, ChatThread
 from app.models.notification import Notification
+from app.rate_limit import check_rate_limit
 from app.schemas.chat import ChatThreadCreate, ChatThreadOut, MessageCreate, MessageOut
 
 router = APIRouter(prefix="/chat", tags=["chat"])
@@ -332,6 +333,7 @@ async def send_message(
     db: Session = Depends(get_db),
 ):
     role, user = auth
+    check_rate_limit(f"chat_msg:{role}:{user.id}", max_attempts=60)
     thread = get_thread_by_public_id(db, thread_public_id)
     if thread is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Thread not found")
@@ -369,6 +371,7 @@ def read_messages(
     db: Session = Depends(get_db),
 ):
     role, user = auth
+    check_rate_limit(f"chat_msg:{role}:{user.id}", max_attempts=60)
     thread = get_thread_by_public_id(db, thread_public_id)
     if thread is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Thread not found")
@@ -405,6 +408,7 @@ async def chat_websocket(
         return
 
     role, user = auth
+    check_rate_limit(f"chat_msg:{role}:{user.id}", max_attempts=60)
     thread = get_thread_by_public_id(db, thread_public_id)
     if thread is None:
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)

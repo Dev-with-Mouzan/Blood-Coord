@@ -162,14 +162,17 @@ def signup_requester(request: Request, requester_in: RequesterSignup, db: Sessio
 def login(request: Request, response: Response, form_data: OAuth2PasswordRequestForm = Depends(),
           db: Session = Depends(get_db)):
     client_ip = get_client_ip(request)
+    email = _normalize_login_email(form_data.username)
     check_rate_limit(f"login:{client_ip}")
-    requester = get_requester_by_email(db, _normalize_login_email(form_data.username))
+    check_rate_limit(f"login_email:{email}")
+    requester = get_requester_by_email(db, email)
     if not requester or not verify_password(form_data.password, requester.hashed_password):
         raise HTTPException(status_code=401, detail="Incorrect email or password",
                             headers={"WWW-Authenticate": "Bearer"})
     if not requester.email_verified:
         raise HTTPException(status_code=403, detail="Email verification required. Please verify your email before signing in.")
     reset_rate_limit(f"login:{client_ip}")
+    reset_rate_limit(f"login_email:{email}")
     token_data = {"sub": str(requester.public_id), "role": "requester"}
     access = create_access_token(data=token_data)
     _set_auth_cookies(response, access, create_refresh_token(data=token_data))

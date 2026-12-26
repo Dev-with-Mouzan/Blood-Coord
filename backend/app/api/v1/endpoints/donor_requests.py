@@ -18,6 +18,7 @@ from app.models.donor import Donor
 from app.models.donor_request import DonorRequest
 from app.models.requester import Requester
 from app.models.notification import Notification
+from app.rate_limit import check_rate_limit
 from app.schemas.donor_request import DonorRequestOut
 
 router = APIRouter(prefix="/donor-requests", tags=["donor-requests"])
@@ -51,6 +52,7 @@ def send_request(
     db: Session = Depends(get_db),
 ):
     role, user = auth
+    check_rate_limit(f"send_dr:{role}:{user.id}", max_attempts=20)
     blood_request = get_blood_request_by_public_id(db, blood_request_public_id)
     if not blood_request:
         raise HTTPException(status_code=404, detail="Blood request not found")

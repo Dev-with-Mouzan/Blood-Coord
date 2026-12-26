@@ -23,6 +23,7 @@ from app.schemas.blood_request import BloodRequestCreate, BloodRequestOut, Blood
 from app.services.matching import find_matching_donors, BLOOD_COMPATIBILITY, donors_on_cooldown
 from app.schemas.donor import DonorOut
 from app.models.blood_request import BloodRequest
+from app.rate_limit import check_rate_limit
 
 
 router = APIRouter(prefix="/requests", tags=["requests"])
@@ -34,6 +35,7 @@ def submit_blood_request(
     current_requester: Requester = Depends(get_current_requester),
     db: Session = Depends(get_db),
     ):
+    check_rate_limit(f"create_req:{current_requester.id}", max_attempts=10)
     blood_request = create_blood_request(db, request_in, current_requester.id)
     return blood_request
 
@@ -128,6 +130,7 @@ def notify_selected_donors(
     current_requester: Requester = Depends(get_current_requester),
     db: Session = Depends(get_db),
 ):
+    check_rate_limit(f"notify_donors:{current_requester.id}", max_attempts=15)
     blood_request = db.query(BloodRequest).filter(
         BloodRequest.public_id == request_public_id
     ).first()
