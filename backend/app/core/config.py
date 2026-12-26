@@ -33,6 +33,8 @@ class Settings(BaseSettings):
     BREVO_API_KEY: str = ""
     RESEND_API_KEY: str = ""
     EMAIL_LOG_TO_TERMINAL: bool = True
+    UPSTASH_REDIS_REST_URL: str = ""
+    UPSTASH_REDIS_REST_TOKEN: str = ""
 
     model_config = SettingsConfigDict(
         env_file=(BASE_DIR / ".env", ".env"),

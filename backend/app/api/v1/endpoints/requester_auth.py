@@ -24,7 +24,7 @@ from app.crud.requester import create_requester, get_requester_by_email
 from app.dependencies import get_current_requester
 from app.models.requester import Requester
 from app.models.verification_code import VerificationCode
-from app.rate_limit import check_rate_limit, reset_rate_limit
+from app.rate_limit import check_rate_limit, get_client_ip, reset_rate_limit
 from app.schemas.requester import RequesterSignup, RequesterSignupResponse
 
 logger = logging.getLogger(__name__)
@@ -33,7 +33,7 @@ OTP_MAX_ATTEMPTS = 10
 
 
 def _check_otp_rate_limit(request: Request, email: str) -> None:
-    ip = request.client.host if request.client else "unknown"
+    ip = get_client_ip(request)
     check_rate_limit(f"otp:{ip}:{email}", max_attempts=OTP_MAX_ATTEMPTS)
 
 
@@ -156,7 +156,7 @@ def signup_requester(request: Request, requester_in: RequesterSignup, db: Sessio
 @router.post("/login")
 def login(request: Request, response: Response, form_data: OAuth2PasswordRequestForm = Depends(),
           db: Session = Depends(get_db)):
-    client_ip = request.client.host if request.client else "unknown"
+    client_ip = get_client_ip(request)
     check_rate_limit(f"login:{client_ip}")
     requester = get_requester_by_email(db, _normalize_login_email(form_data.username))
     if not requester or not verify_password(form_data.password, requester.hashed_password):
@@ -196,6 +196,13 @@ def logout(request: Request, response: Response):
     refresh = request.cookies.get("refresh_token")
     if refresh:
         blacklist_token(refresh)
+    access = request.cookies.get("access_token")
+    if not access:
+        auth_header = request.headers.get("authorization", "")
+        if auth_header.lower().startswith("bearer "):
+            access = auth_header[7:].strip()
+    if access:
+        blacklist_token(access)
     _clear_auth_cookies(response)
     return {"message": "Logged out"}
 
@@ -204,12 +211,11 @@ def logout(request: Request, response: Response):
 def forgot_password(req: EmailRequest, request: Request, db: Session = Depends(get_db)):
     email = req.email.strip().lower()
     _check_otp_rate_limit(request, email)
-    if not get_requester_by_email(db, email):
-        raise HTTPException(status_code=404, detail="No account found with this email.")
-    code = _generate_code()
-    _store_code(db, email, code, "reset")
-    _send_code(email, code, "reset")
-    return {"message": "A verification code has been sent to your email."}
+    if get_requester_by_email(db, email):
+        code = _generate_code()
+        _store_code(db, email, code, "reset")
+        _send_code(email, code, "reset")
+    return {"message": "If an account with that email exists, a verification code has been sent."}
 
 
 @router.post("/resend-otp")

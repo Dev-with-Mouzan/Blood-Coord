@@ -112,7 +112,7 @@ async def _broadcast_thread_message(thread: ChatThread, message: Message) -> Non
 
 
 def _authenticate_websocket(websocket: WebSocket, db: Session):
-    token = websocket.cookies.get("access_token") or websocket.query_params.get("token")
+    token = websocket.cookies.get("access_token")
     if not token:
         return None
     payload = decode_access_token(token)

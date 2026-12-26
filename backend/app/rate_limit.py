@@ -16,7 +16,9 @@ import threading
 import time
 from pathlib import Path
 
-from fastapi import HTTPException, status
+from fastapi import HTTPException, Request, status
+
+from app.core.redis_client import is_upstash_configured, redis_command
 
 RATE_LIMIT_FILE = Path(tempfile.gettempdir()) / "blood_coord_rate_limit.json"
 FLUSH_INTERVAL = 10
@@ -43,8 +45,37 @@ _dirty = False
 REDIS_PREFIX = "blood_coord:rate_limit:"
 
 
+def get_client_ip(request: Request) -> str:
+    """Extract the real client IP, honoring X-Forwarded-For behind Render's proxy."""
+    forwarded = request.headers.get("x-forwarded-for")
+    if forwarded:
+        first_ip = forwarded.split(",")[0].strip()
+        if first_ip:
+            return first_ip
+    return request.client.host if request.client else "unknown"
+
+
+def _check_upstash(ip: str, max_attempts: int = MAX_ATTEMPTS) -> bool:
+    if not is_upstash_configured():
+        return False
+    key = f"{REDIS_PREFIX}{ip}"
+    count = redis_command("INCR", key)
+    if count is None:
+        return False
+    if int(count) == 1:
+        redis_command("EXPIRE", key, WINDOW_SECONDS)
+    if int(count) > max_attempts:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many attempts. Try again in 5 minutes.",
+        )
+    return True
+
+
 def _check_redis(ip: str, max_attempts: int = MAX_ATTEMPTS) -> bool:
-    """Check rate limit via Redis. Returns True if allowed, raises 429 if not."""
+    """Check rate limit via Upstash REST or TCP Redis. Returns True if handled."""
+    if _check_upstash(ip, max_attempts):
+        return True
     if _redis_client is None:
         return False
     key = f"{REDIS_PREFIX}{ip}"
@@ -64,7 +95,10 @@ def _check_redis(ip: str, max_attempts: int = MAX_ATTEMPTS) -> bool:
 
 
 def _reset_redis(ip: str) -> bool:
-    """Reset rate limit via Redis. Returns True if Redis is available."""
+    """Reset rate limit via Upstash REST or TCP Redis. Returns True if handled."""
+    if is_upstash_configured():
+        if redis_command("DEL", f"{REDIS_PREFIX}{ip}") is not None:
+            return True
     if _redis_client is None:
         return False
     key = f"{REDIS_PREFIX}{ip}"
