@@ -17,11 +17,15 @@ services:
       - key: ACCESS_TOKEN_EXPIRE_MINUTES
         value: "30"
       - key: REFRESH_TOKEN_EXPIRE_MINUTES
-        value: "10080"
+        value: "30"
       - key: COOKIE_SECURE
         value: "true"
       - key: COOKIE_SAMESITE
         value: lax
+      - key: UPSTASH_REDIS_REST_URL
+        sync: false
+      - key: UPSTASH_REDIS_REST_TOKEN
+        sync: false
       - key: EMAIL_LOG_TO_TERMINAL
         value: "true"
       - key: SMTP_HOST
