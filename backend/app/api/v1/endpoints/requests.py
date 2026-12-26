@@ -282,6 +282,19 @@ async def update_status(
                         blood_request_id=blood_request.id,
                     )
                 )
+            elif dr.status == "PENDING":
+                db.delete(dr)
+                db.add(
+                    Notification(
+                        donor_id=dr.donor_id,
+                        title="Blood request fulfilled",
+                        message=(
+                            f"The blood request at {blood_request.hospital} has been fulfilled."
+                        ),
+                        type="request",
+                        blood_request_id=blood_request.id,
+                    )
+                )
             elif dr.status != "REJECTED":
                 dr.status = "REJECTED"
                 db.add(
@@ -316,11 +329,13 @@ async def update_status(
             .all()
         )
         for dr in pending_donors:
+            donor_id = dr.donor_id
+            db.delete(dr)
             db.add(
                 Notification(
-                    donor_id=dr.donor_id,
-                    title="Blood request closed",
-                    message=f"The blood request at {blood_request.hospital} has been closed.",
+                    donor_id=donor_id,
+                    title="Blood request withdrawn",
+                    message=f"The blood request at {blood_request.hospital} has been withdrawn.",
                     type="request",
                     blood_request_id=blood_request.id,
                 )

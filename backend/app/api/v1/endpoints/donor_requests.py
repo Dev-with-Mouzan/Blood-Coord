@@ -14,6 +14,7 @@ from app.crud.donor_request import (
 from app.crud.blood_request import get_blood_request_by_public_id
 from app.crud.donor import get_donor_by_public_id
 from app.crud.chat import get_or_create_thread
+from app.models.chat import ChatThread
 from app.models.donor import Donor
 from app.models.donor_request import DonorRequest
 from app.models.requester import Requester
@@ -214,7 +215,7 @@ def reject_request(
 
 
 @router.delete("/{donor_request_public_id}")
-def withdraw_request(
+async def withdraw_request(
     donor_request_public_id: str,
     current_requester: Requester = Depends(get_current_requester),
     db: Session = Depends(get_db),
@@ -232,7 +233,21 @@ def withdraw_request(
 
     hospital = donor_request.blood_request.hospital if donor_request.blood_request else "the hospital"
     donor_id = donor_request.donor_id
+    requester_id = donor_request.requester_id
     blood_request_id = donor_request.blood_request_id
+
+    threads = (
+        db.query(ChatThread)
+        .filter(
+            ChatThread.donor_id == donor_id,
+            ChatThread.requester_id == requester_id,
+            ChatThread.blood_request_id == blood_request_id,
+        )
+        .all()
+    )
+    deleted_thread_ids = [str(t.public_id) for t in threads]
+    for thread in threads:
+        db.delete(thread)
 
     db.delete(donor_request)
     db.add(
@@ -245,4 +260,11 @@ def withdraw_request(
         )
     )
     db.commit()
+
+    if deleted_thread_ids:
+        from app.api.v1.endpoints.chat import user_manager
+        frame = {"type": "threads_deleted", "thread_public_ids": deleted_thread_ids}
+        await user_manager.send_to_user(f"donor:{donor_id}", frame)
+        await user_manager.send_to_user(f"requester:{requester_id}", frame)
+
     return {"message": "Request withdrawn successfully"}
