@@ -57,7 +57,6 @@ export default function RequesterRequestsPage() {
   const [fulfilling, setFulfilling] = useState(false);
   const [fulfillError, setFulfillError] = useState<string | null>(null);
   const [withdrawingId, setWithdrawingId] = useState<string | null>(null);
-  const [closingRequestId, setClosingRequestId] = useState<string | null>(null);
   const [resendTarget, setResendTarget] = useState<BloodRequest | null>(null);
 
   const loadData = useCallback(async (signal?: AbortSignal) => {
@@ -86,19 +85,7 @@ export default function RequesterRequestsPage() {
   useEffect(() => {
     const controller = new AbortController();
     loadData(controller.signal);
-    async function handleWithdraw(conn: DonorRequest) {
-    setWithdrawingId(conn.public_id);
-    try {
-      await requestsApi.withdrawRequest(conn.public_id);
-      setRefreshKey((k) => k + 1);
-    } catch {
-      // ignore transient error
-    } finally {
-      setWithdrawingId(null);
-    }
-  }
-
-  return () => controller.abort();
+    return () => controller.abort();
   }, [loadData, refreshKey]);
 
   const activeCount = useMemo(
@@ -123,18 +110,6 @@ export default function RequesterRequestsPage() {
         : [],
     [connections, fulfillTarget]
   );
-
-  async function handleWithdrawBloodRequest(req: BloodRequest) {
-    setClosingRequestId(req.public_id);
-    try {
-      await requestsApi.updateStatus(req.public_id, "CLOSED");
-      setRefreshKey((k) => k + 1);
-    } catch {
-      // ignore transient error
-    } finally {
-      setClosingRequestId(null);
-    }
-  }
 
   async function handleConfirmFulfilled(donorPublicId?: string) {
     if (!fulfillTarget) return;
@@ -235,13 +210,11 @@ export default function RequesterRequestsPage() {
                 requests={requests}
                 loading={requestsLoading}
                 connections={connections}
-                closingRequestId={closingRequestId}
                 onNewRequest={() => setShowCreateModal(true)}
                 onMarkDonorFound={(req) => {
                   setFulfillError(null);
                   setFulfillTarget(req);
                 }}
-                onWithdrawRequest={handleWithdrawBloodRequest}
                 onResend={(req) => setResendTarget(req)}
               />
 
@@ -308,19 +281,15 @@ function RequesterRequestsList({
   requests,
   loading,
   connections,
-  closingRequestId,
   onNewRequest,
   onMarkDonorFound,
-  onWithdrawRequest,
   onResend,
 }: {
   requests: BloodRequest[];
   loading: boolean;
   connections: DonorRequest[];
-  closingRequestId: string | null;
   onNewRequest: () => void;
   onMarkDonorFound: (req: BloodRequest) => void;
-  onWithdrawRequest: (req: BloodRequest) => void;
   onResend: (req: BloodRequest) => void;
 }) {
   const [query, setQuery] = useState("");
@@ -368,37 +337,13 @@ function RequesterRequestsList({
         statusFilter === "ALL" || req.displayStatus === statusFilter;
       if (!matchesStatus) return false;
       if (!q) return true;
-      async function handleWithdraw(conn: DonorRequest) {
-    setWithdrawingId(conn.public_id);
-    try {
-      await requestsApi.withdrawRequest(conn.public_id);
-      setRefreshKey((k) => k + 1);
-    } catch {
-      // ignore transient error
-    } finally {
-      setWithdrawingId(null);
-    }
-  }
-
-  return (
+      return (
         req.hospital.toLowerCase().includes(q) ||
         req.blood_type.toLowerCase().includes(q) ||
         req.urgency.toLowerCase().includes(q)
       );
     });
   }, [enriched, query, statusFilter]);
-
-  async function handleWithdraw(conn: DonorRequest) {
-    setWithdrawingId(conn.public_id);
-    try {
-      await requestsApi.withdrawRequest(conn.public_id);
-      setRefreshKey((k) => k + 1);
-    } catch {
-      // ignore transient error
-    } finally {
-      setWithdrawingId(null);
-    }
-  }
 
   return (
     <section className="overflow-hidden rounded-[14px] border border-ink-900/10 bg-bone-50">
@@ -559,9 +504,7 @@ function RequesterRequestsList({
                       <RequestActions
                         req={req}
                         rejectedCount={rejectedCountsByRequest.get(req.public_id) ?? 0}
-                        closing={closingRequestId === req.public_id}
                         onMarkDonorFound={onMarkDonorFound}
-                        onWithdrawRequest={onWithdrawRequest}
                         onResend={onResend}
                       />
                     </td>
@@ -607,9 +550,7 @@ function RequesterRequestsList({
                   <RequestActions
                     req={req}
                     rejectedCount={rejectedCountsByRequest.get(req.public_id) ?? 0}
-                    closing={closingRequestId === req.public_id}
                     onMarkDonorFound={onMarkDonorFound}
-                    onWithdrawRequest={onWithdrawRequest}
                     onResend={onResend}
                   />
                 </div>
@@ -625,16 +566,12 @@ function RequesterRequestsList({
 function RequestActions({
   req,
   rejectedCount,
-  closing,
   onMarkDonorFound,
-  onWithdrawRequest,
   onResend,
 }: {
   req: BloodRequest;
   rejectedCount: number;
-  closing: boolean;
   onMarkDonorFound: (req: BloodRequest) => void;
-  onWithdrawRequest: (req: BloodRequest) => void;
   onResend: (req: BloodRequest) => void;
 }) {
   if (req.status !== "PENDING") {
@@ -650,14 +587,6 @@ function RequestActions({
       >
         <CheckCircle size={14} weight="fill" />
         Donor Found
-      </button>
-      <button
-        type="button"
-        onClick={() => onWithdrawRequest(req)}
-        disabled={closing}
-        className="inline-flex items-center gap-1.5 rounded-full border border-ink-900/15 bg-bone-50 px-3.5 py-1.5 text-xs font-semibold text-ink-700 transition-colors hover:border-blood-600/30 hover:bg-blood-50 hover:text-blood-700 disabled:opacity-50"
-      >
-        {closing ? "Withdrawing..." : "Withdraw"}
       </button>
       {rejectedCount > 0 ? (
         <button
