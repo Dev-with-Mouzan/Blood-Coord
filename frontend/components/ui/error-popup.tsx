@@ -158,7 +158,7 @@ export function ErrorPopup({
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex min-h-10 items-center justify-center rounded-[10px] bg-ink-950 px-5 py-2 text-sm font-semibold text-bone-50 transition-colors hover:bg-blood-700"
+            className="inline-flex min-h-10 items-center justify-center rounded-[10px] bg-blood-600 px-5 py-2 text-sm font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.25)] transition-colors hover:bg-blood-500"
           >
             Try again
           </button>
