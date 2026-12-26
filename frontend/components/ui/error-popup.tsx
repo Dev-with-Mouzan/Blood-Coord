@@ -7,6 +7,9 @@ function recoveryHint(message: string): string | null {
   if (lower.includes("@gmail.com")) {
     return "Use a Gmail address, such as you@gmail.com.";
   }
+  if (lower.includes("different password")) {
+    return null;
+  }
   if (lower.includes("password")) {
     return "Use 8 or more characters with uppercase, lowercase, a number, and a symbol.";
   }

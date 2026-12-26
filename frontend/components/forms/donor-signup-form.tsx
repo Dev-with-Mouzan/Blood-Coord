@@ -148,9 +148,6 @@ export function DonorSignupForm() {
         />
       </Field>
       <PasswordStrength password={password} />
-      <p className="-mt-3 text-xs text-ink-500">
-        If this email is already registered as a requester, use a different password.
-      </p>
 
       <Field label="Confirm password" htmlFor="confirm_password">
         <PasswordInput

@@ -22,18 +22,17 @@ DELETE_ACCOUNT_PURPOSE = "delete_account"
 def ensure_password_unique_across_roles(
     db: Session, email: str, password: str, role: str
 ) -> None:
-    """Reject credentials that already exist under the other role for the same email."""
-    other_role = "requester" if role == "donor" else "donor"
+    """Reject credentials that already exist under the other role for the same email.
+
+    The error deliberately reveals nothing about whether an account exists.
+    """
     other = (
         get_requester_by_email(db, email)
         if role == "donor"
         else get_donor_by_email(db, email)
     )
     if other and verify_password(password, other.hashed_password):
-        raise ValueError(
-            f"This email is already registered as a {other_role} with this password. "
-            "Please choose a different password."
-        )
+        raise ValueError("Please choose a different password.")
 
 
 def _delete_threads_and_messages(db: Session, thread_ids: list[int]) -> None:

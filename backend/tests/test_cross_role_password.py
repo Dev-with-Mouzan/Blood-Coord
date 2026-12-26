@@ -113,7 +113,7 @@ class CrossRolePasswordTests(unittest.TestCase):
             json=requester_payload("shared1@gmail.com", "Strong1!"),
         )
         self.assertEqual(res.status_code, 400, res.text)
-        self.assertIn("already registered as a donor", res.json()["detail"])
+        self.assertEqual(res.json()["detail"], "Please choose a different password.")
 
     def test_donor_signup_with_requester_password_rejected(self):
         res = self.client.post(
@@ -126,7 +126,7 @@ class CrossRolePasswordTests(unittest.TestCase):
             "/api/v1/auth/signup", json=donor_payload("shared2@gmail.com", "Strong1!")
         )
         self.assertEqual(res.status_code, 400, res.text)
-        self.assertIn("already registered as a requester", res.json()["detail"])
+        self.assertEqual(res.json()["detail"], "Please choose a different password.")
 
     def test_same_email_different_password_allowed(self):
         res = self.client.post(
@@ -188,7 +188,7 @@ class CrossRolePasswordTests(unittest.TestCase):
             },
         )
         self.assertEqual(res.status_code, 400, res.text)
-        self.assertIn("already registered as a donor", res.json()["detail"])
+        self.assertEqual(res.json()["detail"], "Please choose a different password.")
 
         res = self.client.post(
             "/api/v1/requester-auth/reset-password",
