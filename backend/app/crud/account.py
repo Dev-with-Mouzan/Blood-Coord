@@ -4,6 +4,9 @@
 
 from sqlalchemy.orm import Session
 
+from app.core.security import verify_password
+from app.crud.donor import get_donor_by_email
+from app.crud.requester import get_requester_by_email
 from app.models.blood_request import BloodRequest
 from app.models.chat import ChatThread, Message
 from app.models.donation_record import DonationRecord
@@ -14,6 +17,23 @@ from app.models.requester import Requester
 from app.models.verification_code import VerificationCode
 
 DELETE_ACCOUNT_PURPOSE = "delete_account"
+
+
+def ensure_password_unique_across_roles(
+    db: Session, email: str, password: str, role: str
+) -> None:
+    """Reject credentials that already exist under the other role for the same email."""
+    other_role = "requester" if role == "donor" else "donor"
+    other = (
+        get_requester_by_email(db, email)
+        if role == "donor"
+        else get_donor_by_email(db, email)
+    )
+    if other and verify_password(password, other.hashed_password):
+        raise ValueError(
+            f"This email is already registered as a {other_role} with this password. "
+            "Please choose a different password."
+        )
 
 
 def _delete_threads_and_messages(db: Session, thread_ids: list[int]) -> None:

@@ -26,7 +26,11 @@ from app.core.security import (
     verify_password,
 )
 from app.core.utils import utcnow_naive
-from app.crud.account import DELETE_ACCOUNT_PURPOSE, delete_donor_account
+from app.crud.account import (
+    DELETE_ACCOUNT_PURPOSE,
+    delete_donor_account,
+    ensure_password_unique_across_roles,
+)
 from app.crud.donor import create_donor, get_donor_by_email
 from app.dependencies import get_current_donor
 from app.models.donor import Donor
@@ -163,6 +167,10 @@ def signup_donor(request: Request, donor_in: DonorSignup, db: Session = Depends(
             status_code=400,
             detail="Unable to complete registration. Please check your details and try again.",
         )
+    try:
+        ensure_password_unique_across_roles(db, email, donor_in.password, "donor")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     donor = create_donor(db, donor_in)
     code = _generate_code()
     _store_code(db, email, code, "signup")
@@ -268,6 +276,7 @@ def reset_password(req: ResetPasswordRequest, request: Request, db: Session = De
     _check_otp_verify_rate_limit(email)
     try:
         validate_password_strength(req.new_password)
+        ensure_password_unique_across_roles(db, email, req.new_password, "donor")
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     if not _verify_code(db, email, req.code.strip(), "reset"):

@@ -1,0 +1,213 @@
+"""Tests for unique email+password credentials across donor and requester roles."""
+
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(BACKEND_DIR))
+
+_TMP_DIR = Path(tempfile.mkdtemp(prefix="blood_coord_auth_test_"))
+os.environ["DATABASE_URL"] = f"sqlite:///{_TMP_DIR / 'test.db'}"
+os.environ["SECRET_KEY"] = "test-secret-key-at-least-32-bytes-long"
+os.environ["REFRESH_SECRET_KEY"] = "test-refresh-secret-key-at-least-32-bytes"
+os.environ["SMTP_HOST"] = ""
+os.environ["SMTP_FROM_EMAIL"] = ""
+
+import app.main as main_module  # noqa: E402
+import app.rate_limit as rate_limit  # noqa: E402
+from app.core.database import Base, SessionLocal, engine  # noqa: E402
+from app.models.verification_code import VerificationCode  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+
+rate_limit.RATE_LIMIT_FILE = _TMP_DIR / "rate_limit.json"
+rate_limit._data = {}
+
+
+def donor_payload(email: str, password: str) -> dict:
+    return {
+        "name": "Test Donor",
+        "age": 25,
+        "gender": "female",
+        "blood_group": "O+",
+        "email": email,
+        "address": "Main St",
+        "password": password,
+        "confirm_password": password,
+    }
+
+
+def requester_payload(email: str, password: str) -> dict:
+    return {
+        "name": "Test Requester",
+        "email": email,
+        "address": "Main St",
+        "password": password,
+        "confirm_password": password,
+    }
+
+
+class CrossRolePasswordTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        main_module.app.user_middleware = [
+            m for m in main_module.app.user_middleware if "CSRF" not in str(m.cls)
+        ]
+        main_module.app.middleware_stack = main_module.app.build_middleware_stack()
+
+    def setUp(self):
+        Base.metadata.drop_all(bind=engine)
+        Base.metadata.create_all(bind=engine)
+        rate_limit._data = {}
+        # OTP rate limiting is keyed by IP+email and shared across roles;
+        # disable it here so these tests focus purely on credential rules.
+        for module in (
+            "app.api.v1.endpoints.auth",
+            "app.api.v1.endpoints.requester_auth",
+        ):
+            patcher = patch(f"{module}.check_rate_limit")
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.db = SessionLocal()
+        self.client = TestClient(main_module.app, raise_server_exceptions=False)
+
+    def tearDown(self):
+        self.db.close()
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(_TMP_DIR, ignore_errors=True)
+
+    def _latest_code(self, email: str, purpose: str, role: str) -> str:
+        entry = (
+            self.db.query(VerificationCode)
+            .filter(
+                VerificationCode.email == email,
+                VerificationCode.purpose == purpose,
+                VerificationCode.role == role,
+            )
+            .order_by(VerificationCode.created_at.desc())
+            .first()
+        )
+        self.assertIsNotNone(entry)
+        return entry.code
+
+    def _verify_email(self, role: str, email: str) -> None:
+        code = self._latest_code(email, "signup", role)
+        path = "/api/v1/auth/verify-email" if role == "donor" else "/api/v1/requester-auth/verify-email"
+        res = self.client.post(path, json={"email": email, "code": code})
+        self.assertEqual(res.status_code, 200, res.text)
+
+    def test_requester_signup_with_donor_password_rejected(self):
+        res = self.client.post(
+            "/api/v1/auth/signup", json=donor_payload("shared1@gmail.com", "Strong1!")
+        )
+        self.assertEqual(res.status_code, 201, res.text)
+
+        res = self.client.post(
+            "/api/v1/requester-auth/signup",
+            json=requester_payload("shared1@gmail.com", "Strong1!"),
+        )
+        self.assertEqual(res.status_code, 400, res.text)
+        self.assertIn("already registered as a donor", res.json()["detail"])
+
+    def test_donor_signup_with_requester_password_rejected(self):
+        res = self.client.post(
+            "/api/v1/requester-auth/signup",
+            json=requester_payload("shared2@gmail.com", "Strong1!"),
+        )
+        self.assertEqual(res.status_code, 201, res.text)
+
+        res = self.client.post(
+            "/api/v1/auth/signup", json=donor_payload("shared2@gmail.com", "Strong1!")
+        )
+        self.assertEqual(res.status_code, 400, res.text)
+        self.assertIn("already registered as a requester", res.json()["detail"])
+
+    def test_same_email_different_password_allowed(self):
+        res = self.client.post(
+            "/api/v1/auth/signup", json=donor_payload("shared3@gmail.com", "Strong1!")
+        )
+        self.assertEqual(res.status_code, 201, res.text)
+
+        res = self.client.post(
+            "/api/v1/requester-auth/signup",
+            json=requester_payload("shared3@gmail.com", "Strong2@"),
+        )
+        self.assertEqual(res.status_code, 201, res.text)
+
+        self._verify_email("donor", "shared3@gmail.com")
+        self._verify_email("requester", "shared3@gmail.com")
+
+        donor_login = self.client.post(
+            "/api/v1/auth/login",
+            data={"username": "shared3@gmail.com", "password": "Strong1!"},
+        )
+        requester_login = self.client.post(
+            "/api/v1/requester-auth/login",
+            data={"username": "shared3@gmail.com", "password": "Strong2@"},
+        )
+        self.assertEqual(donor_login.status_code, 200, donor_login.text)
+        self.assertEqual(requester_login.status_code, 200, requester_login.text)
+
+    def test_password_reset_cannot_match_other_role_password(self):
+        self.assertEqual(
+            self.client.post(
+                "/api/v1/auth/signup",
+                json=donor_payload("shared4@gmail.com", "Strong1!"),
+            ).status_code,
+            201,
+        )
+        self.assertEqual(
+            self.client.post(
+                "/api/v1/requester-auth/signup",
+                json=requester_payload("shared4@gmail.com", "Strong2@"),
+            ).status_code,
+            201,
+        )
+
+        self.assertEqual(
+            self.client.post(
+                "/api/v1/requester-auth/forgot-password",
+                json={"email": "shared4@gmail.com"},
+            ).status_code,
+            200,
+        )
+        code = self._latest_code("shared4@gmail.com", "reset", "requester")
+
+        res = self.client.post(
+            "/api/v1/requester-auth/reset-password",
+            json={
+                "email": "shared4@gmail.com",
+                "code": code,
+                "new_password": "Strong1!",
+            },
+        )
+        self.assertEqual(res.status_code, 400, res.text)
+        self.assertIn("already registered as a donor", res.json()["detail"])
+
+        res = self.client.post(
+            "/api/v1/requester-auth/reset-password",
+            json={
+                "email": "shared4@gmail.com",
+                "code": code,
+                "new_password": "Strong3#",
+            },
+        )
+        self.assertEqual(res.status_code, 200, res.text)
+        self._verify_email("requester", "shared4@gmail.com")
+        self.assertEqual(
+            self.client.post(
+                "/api/v1/requester-auth/login",
+                data={"username": "shared4@gmail.com", "password": "Strong3#"},
+            ).status_code,
+            200,
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

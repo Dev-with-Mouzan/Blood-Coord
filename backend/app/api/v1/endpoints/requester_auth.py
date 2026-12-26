@@ -19,7 +19,11 @@ from app.core.database import get_db
 from app.core.email import send_otp_email
 from app.core.security import blacklist_token, create_access_token, create_refresh_token, decode_refresh_token, hash_password, verify_password
 from app.core.utils import utcnow_naive
-from app.crud.account import DELETE_ACCOUNT_PURPOSE, delete_requester_account
+from app.crud.account import (
+    DELETE_ACCOUNT_PURPOSE,
+    delete_requester_account,
+    ensure_password_unique_across_roles,
+)
 from app.crud.requester import create_requester, get_requester_by_email
 from app.dependencies import get_current_requester
 from app.models.requester import Requester
@@ -151,6 +155,10 @@ def signup_requester(request: Request, requester_in: RequesterSignup, db: Sessio
             status_code=400,
             detail="Unable to complete registration. Please check your details and try again.",
         )
+    try:
+        ensure_password_unique_across_roles(db, email, requester_in.password, "requester")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     requester = create_requester(db, requester_in)
     code = _generate_code()
     _store_code(db, email, code, "signup")
@@ -256,6 +264,7 @@ def reset_password(req: ResetPasswordRequest, request: Request, db: Session = De
     _check_otp_verify_rate_limit(email)
     try:
         validate_password_strength(req.new_password)
+        ensure_password_unique_across_roles(db, email, req.new_password, "requester")
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     if not _verify_code(db, email, req.code.strip(), "reset"):
