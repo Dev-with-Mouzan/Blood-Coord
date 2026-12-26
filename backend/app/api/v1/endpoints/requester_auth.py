@@ -29,12 +29,17 @@ from app.schemas.requester import RequesterSignup, RequesterSignupResponse
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/requester-auth", tags=["requester-auth"])
-OTP_MAX_ATTEMPTS = 10
+OTP_MAX_ATTEMPTS = 5
+OTP_VERIFY_MAX_ATTEMPTS = 5
 
 
 def _check_otp_rate_limit(request: Request, email: str) -> None:
     ip = get_client_ip(request)
     check_rate_limit(f"otp:{ip}:{email}", max_attempts=OTP_MAX_ATTEMPTS)
+
+
+def _check_otp_verify_rate_limit(email: str) -> None:
+    check_rate_limit(f"otp_verify:{email}", max_attempts=OTP_VERIFY_MAX_ATTEMPTS)
 
 
 class EmailRequest(BaseModel):
@@ -234,8 +239,10 @@ def resend_otp(req: EmailRequest, request: Request, db: Session = Depends(get_db
 def verify_reset_code(req: VerifyCodeRequest, request: Request, db: Session = Depends(get_db)):
     email = req.email.strip().lower()
     _check_otp_rate_limit(request, email)
+    _check_otp_verify_rate_limit(email)
     if not _verify_code(db, email, req.code.strip(), "reset", consume=False):
         raise HTTPException(status_code=400, detail="Invalid or expired code.")
+    reset_rate_limit(f"otp_verify:{email}")
     return {"message": "Code verified. You may now reset your password."}
 
 
@@ -243,12 +250,14 @@ def verify_reset_code(req: VerifyCodeRequest, request: Request, db: Session = De
 def reset_password(req: ResetPasswordRequest, request: Request, db: Session = Depends(get_db)):
     email = req.email.strip().lower()
     _check_otp_rate_limit(request, email)
+    _check_otp_verify_rate_limit(email)
     try:
         validate_password_strength(req.new_password)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     if not _verify_code(db, email, req.code.strip(), "reset"):
         raise HTTPException(status_code=400, detail="Invalid or expired code.")
+    reset_rate_limit(f"otp_verify:{email}")
     requester = get_requester_by_email(db, email)
     if not requester:
         raise HTTPException(status_code=400, detail="Invalid or expired code.")
@@ -258,13 +267,16 @@ def reset_password(req: ResetPasswordRequest, request: Request, db: Session = De
 
 
 @router.post("/verify-email")
-def verify_email(payload: VerifyCodeRequest, db: Session = Depends(get_db)):
+def verify_email(payload: VerifyCodeRequest, request: Request, db: Session = Depends(get_db)):
     email = payload.email.strip().lower()
+    _check_otp_rate_limit(request, email)
+    _check_otp_verify_rate_limit(email)
     requester = get_requester_by_email(db, email)
     if not requester:
         raise HTTPException(status_code=404, detail="Requester not found.")
     if not _verify_code(db, email, payload.code.strip(), "signup"):
         raise HTTPException(status_code=400, detail="Invalid or expired verification code.")
+    reset_rate_limit(f"otp_verify:{email}")
     requester.email_verified = True
     db.commit()
     return {"message": "Email verified successfully."}
@@ -301,10 +313,12 @@ def verify_account_deletion(
 ):
     """Check the deletion code against the current requester's email without consuming it."""
     _check_otp_rate_limit(request, current_requester.email)
+    _check_otp_verify_rate_limit(current_requester.email)
     if not _verify_code(
         db, current_requester.email, payload.code.strip(), DELETE_ACCOUNT_PURPOSE, consume=False
     ):
         raise HTTPException(status_code=400, detail="Invalid or expired code.")
+    reset_rate_limit(f"otp_verify:{current_requester.email}")
     return {"message": "Code verified. You may now delete your account.", "verified": True}
 
 
@@ -318,10 +332,12 @@ def confirm_account_deletion(
 ):
     """Verify the code and permanently delete the requester account and its data."""
     _check_otp_rate_limit(request, current_requester.email)
+    _check_otp_verify_rate_limit(current_requester.email)
     if not _verify_code(
         db, current_requester.email, payload.code.strip(), DELETE_ACCOUNT_PURPOSE, consume=True
     ):
         raise HTTPException(status_code=400, detail="Invalid or expired code.")
+    reset_rate_limit(f"otp_verify:{current_requester.email}")
 
     delete_requester_account(db, current_requester)
 
