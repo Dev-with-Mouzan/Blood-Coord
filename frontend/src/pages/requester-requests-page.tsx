@@ -646,7 +646,7 @@ function RequestActions({
       <button
         type="button"
         onClick={() => onMarkDonorFound(req)}
-        className="inline-flex items-center gap-1.5 rounded-full bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-500"
+        className="inline-flex items-center gap-1.5 rounded-full bg-blood-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.25)] transition-colors hover:bg-blood-500"
       >
         <CheckCircle size={14} weight="fill" />
         Donor Found
