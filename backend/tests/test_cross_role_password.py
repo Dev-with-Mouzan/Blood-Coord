@@ -63,7 +63,7 @@ class CrossRolePasswordTests(unittest.TestCase):
         Base.metadata.drop_all(bind=engine)
         Base.metadata.create_all(bind=engine)
         rate_limit._data = {}
-        # OTP rate limiting is keyed by IP+email and shared across roles;
+        # OTP rate limiting is keyed by email and shared across roles;
         # disable it here so these tests focus purely on credential rules.
         for module in (
             "app.api.v1.endpoints.auth",
@@ -207,6 +207,146 @@ class CrossRolePasswordTests(unittest.TestCase):
             ).status_code,
             200,
         )
+
+
+class EmailRateLimitTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        main_module.app.user_middleware = [
+            m for m in main_module.app.user_middleware if "CSRF" not in str(m.cls)
+        ]
+        main_module.app.middleware_stack = main_module.app.build_middleware_stack()
+
+    def setUp(self):
+        Base.metadata.drop_all(bind=engine)
+        Base.metadata.create_all(bind=engine)
+        rate_limit.RATE_LIMIT_FILE = _TMP_DIR / "rate_limit.json"
+        rate_limit.RATE_LIMIT_FILE.unlink(missing_ok=True)
+        rate_limit._data = {}
+        rate_limit._dirty = False
+        # Use the file-backed store so tests do not touch a live Redis/Upstash instance.
+        for target in ("_check_redis", "_reset_redis"):
+            patcher = patch.object(rate_limit, target, return_value=False)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.db = SessionLocal()
+        self.client = TestClient(main_module.app, raise_server_exceptions=False)
+
+    def tearDown(self):
+        self.db.close()
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(_TMP_DIR, ignore_errors=True)
+
+    def _create_verified_donor(self, email: str, password: str = "Strong1!") -> None:
+        res = self.client.post("/api/v1/auth/signup", json=donor_payload(email, password))
+        self.assertEqual(res.status_code, 201, res.text)
+        code = (
+            self.db.query(VerificationCode)
+            .filter(
+                VerificationCode.email == email,
+                VerificationCode.purpose == "signup",
+                VerificationCode.role == "donor",
+            )
+            .order_by(VerificationCode.created_at.desc())
+            .first()
+            .code
+        )
+        res = self.client.post("/api/v1/auth/verify-email", json={"email": email, "code": code})
+        self.assertEqual(res.status_code, 200, res.text)
+
+    @staticmethod
+    def _rotating_ip(attempt: int) -> dict[str, str]:
+        return {"X-Forwarded-For": f"10.0.{attempt}.{attempt + 1}"}
+
+    def test_login_limit_follows_email_not_ip(self):
+        self._create_verified_donor("rl1@gmail.com")
+        self._create_verified_donor("rl_other@gmail.com")
+
+        for attempt in range(5):
+            res = self.client.post(
+                "/api/v1/auth/login",
+                data={"username": "rl1@gmail.com", "password": "Wrong1!"},
+                headers=self._rotating_ip(attempt),
+            )
+            self.assertEqual(res.status_code, 401, res.text)
+
+        res = self.client.post(
+            "/api/v1/auth/login",
+            data={"username": "rl1@gmail.com", "password": "Strong1!"},
+            headers=self._rotating_ip(99),
+        )
+        self.assertEqual(res.status_code, 429, res.text)
+
+        # A different email from the exact same IP is unaffected.
+        res = self.client.post(
+            "/api/v1/auth/login",
+            data={"username": "rl_other@gmail.com", "password": "Wrong1!"},
+            headers=self._rotating_ip(99),
+        )
+        self.assertEqual(res.status_code, 401, res.text)
+
+        # Successful login clears the email's counter.
+        res = self.client.post(
+            "/api/v1/auth/login",
+            data={"username": "rl_other@gmail.com", "password": "Strong1!"},
+            headers=self._rotating_ip(100),
+        )
+        self.assertEqual(res.status_code, 200, res.text)
+        for attempt in range(5):
+            res = self.client.post(
+                "/api/v1/auth/login",
+                data={"username": "rl_other@gmail.com", "password": "Wrong1!"},
+                headers=self._rotating_ip(200 + attempt),
+            )
+            self.assertEqual(res.status_code, 401, res.text)
+        res = self.client.post(
+            "/api/v1/auth/login",
+            data={"username": "rl_other@gmail.com", "password": "Wrong1!"},
+            headers=self._rotating_ip(299),
+        )
+        self.assertEqual(res.status_code, 429, res.text)
+
+    def test_otp_limit_follows_email_not_ip(self):
+        for attempt in range(5):
+            res = self.client.post(
+                "/api/v1/auth/forgot-password",
+                json={"email": "rl2@gmail.com"},
+                headers=self._rotating_ip(attempt),
+            )
+            self.assertEqual(res.status_code, 200, res.text)
+
+        res = self.client.post(
+            "/api/v1/auth/forgot-password",
+            json={"email": "rl2@gmail.com"},
+            headers=self._rotating_ip(99),
+        )
+        self.assertEqual(res.status_code, 429, res.text)
+
+        res = self.client.post(
+            "/api/v1/auth/forgot-password",
+            json={"email": "rl3@gmail.com"},
+            headers=self._rotating_ip(99),
+        )
+        self.assertEqual(res.status_code, 200, res.text)
+
+    def test_login_limit_shared_across_roles_for_same_email(self):
+        self._create_verified_donor("rl4@gmail.com")
+        for attempt in range(5):
+            res = self.client.post(
+                "/api/v1/requester-auth/login",
+                data={"username": "rl4@gmail.com", "password": "Wrong1!"},
+                headers=self._rotating_ip(attempt),
+            )
+            self.assertEqual(res.status_code, 401, res.text)
+
+        res = self.client.post(
+            "/api/v1/auth/login",
+            data={"username": "rl4@gmail.com", "password": "Strong1!"},
+            headers=self._rotating_ip(99),
+        )
+        self.assertEqual(res.status_code, 429, res.text)
 
 
 if __name__ == "__main__":

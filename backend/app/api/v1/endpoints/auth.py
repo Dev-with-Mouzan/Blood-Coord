@@ -35,7 +35,7 @@ from app.crud.donor import create_donor, get_donor_by_email
 from app.dependencies import get_current_donor
 from app.models.donor import Donor
 from app.models.verification_code import VerificationCode
-from app.rate_limit import check_rate_limit, get_client_ip, reset_rate_limit
+from app.rate_limit import check_rate_limit, reset_rate_limit
 from app.schemas.donor import DonorSignup, SignupResponse
 
 logger = logging.getLogger(__name__)
@@ -44,9 +44,8 @@ OTP_MAX_ATTEMPTS = 5
 OTP_VERIFY_MAX_ATTEMPTS = 5
 
 
-def _check_otp_rate_limit(request: Request, email: str) -> None:
-    ip = get_client_ip(request)
-    check_rate_limit(f"otp:{ip}:{email}", max_attempts=OTP_MAX_ATTEMPTS)
+def _check_otp_rate_limit(email: str) -> None:
+    check_rate_limit(f"otp:{email}", max_attempts=OTP_MAX_ATTEMPTS)
 
 
 def _check_otp_verify_rate_limit(email: str) -> None:
@@ -159,9 +158,9 @@ def _clear_auth_cookies(response: Response) -> None:
 
 
 @router.post("/signup", response_model=SignupResponse, status_code=status.HTTP_201_CREATED)
-def signup_donor(request: Request, donor_in: DonorSignup, db: Session = Depends(get_db)):
+def signup_donor(donor_in: DonorSignup, db: Session = Depends(get_db)):
     email = donor_in.email.strip().lower()
-    _check_otp_rate_limit(request, email)
+    _check_otp_rate_limit(email)
     if get_donor_by_email(db, email):
         raise HTTPException(
             status_code=400,
@@ -179,20 +178,17 @@ def signup_donor(request: Request, donor_in: DonorSignup, db: Session = Depends(
 
 
 @router.post("/login")
-def login(request: Request, response: Response, form_data: OAuth2PasswordRequestForm = Depends(),
+def login(response: Response, form_data: OAuth2PasswordRequestForm = Depends(),
           db: Session = Depends(get_db)):
-    client_ip = get_client_ip(request)
     email = _normalize_login_email(form_data.username)
-    check_rate_limit(f"login:{client_ip}")
-    check_rate_limit(f"login_email:{email}")
+    check_rate_limit(f"login:{email}")
     donor = get_donor_by_email(db, email)
     if not donor or not verify_password(form_data.password, donor.hashed_password):
         raise HTTPException(status_code=401, detail="Incorrect email or password",
                             headers={"WWW-Authenticate": "Bearer"})
     if not donor.email_verified:
         raise HTTPException(status_code=403, detail="Email verification required. Please verify your email before signing in.")
-    reset_rate_limit(f"login:{client_ip}")
-    reset_rate_limit(f"login_email:{email}")
+    reset_rate_limit(f"login:{email}")
     token_data = {"sub": str(donor.public_id), "role": "donor"}
     access_token = create_access_token(data=token_data)
     refresh_token = create_refresh_token(data=token_data)
@@ -236,9 +232,9 @@ def logout(request: Request, response: Response):
 
 
 @router.post("/forgot-password")
-def forgot_password(req: EmailRequest, request: Request, db: Session = Depends(get_db)):
+def forgot_password(req: EmailRequest, db: Session = Depends(get_db)):
     email = req.email.strip().lower()
-    _check_otp_rate_limit(request, email)
+    _check_otp_rate_limit(email)
     if get_donor_by_email(db, email):
         code = _generate_code()
         _store_code(db, email, code, "reset")
@@ -247,9 +243,9 @@ def forgot_password(req: EmailRequest, request: Request, db: Session = Depends(g
 
 
 @router.post("/resend-otp")
-def resend_otp(req: EmailRequest, request: Request, db: Session = Depends(get_db)):
+def resend_otp(req: EmailRequest, db: Session = Depends(get_db)):
     email = req.email.strip().lower()
-    _check_otp_rate_limit(request, email)
+    _check_otp_rate_limit(email)
     if not get_donor_by_email(db, email):
         raise HTTPException(status_code=404, detail="No account found with this email.")
     code = _generate_code()
@@ -259,9 +255,9 @@ def resend_otp(req: EmailRequest, request: Request, db: Session = Depends(get_db
 
 
 @router.post("/verify-reset-code")
-def verify_reset_code(req: VerifyCodeRequest, request: Request, db: Session = Depends(get_db)):
+def verify_reset_code(req: VerifyCodeRequest, db: Session = Depends(get_db)):
     email = req.email.strip().lower()
-    _check_otp_rate_limit(request, email)
+    _check_otp_rate_limit(email)
     _check_otp_verify_rate_limit(email)
     if not _verify_code(db, email, req.code.strip(), "reset", consume=False):
         raise HTTPException(status_code=400, detail="Invalid or expired code.")
@@ -270,9 +266,9 @@ def verify_reset_code(req: VerifyCodeRequest, request: Request, db: Session = De
 
 
 @router.post("/reset-password")
-def reset_password(req: ResetPasswordRequest, request: Request, db: Session = Depends(get_db)):
+def reset_password(req: ResetPasswordRequest, db: Session = Depends(get_db)):
     email = req.email.strip().lower()
-    _check_otp_rate_limit(request, email)
+    _check_otp_rate_limit(email)
     _check_otp_verify_rate_limit(email)
     try:
         validate_password_strength(req.new_password)
@@ -291,9 +287,9 @@ def reset_password(req: ResetPasswordRequest, request: Request, db: Session = De
 
 
 @router.post("/verify-email")
-def verify_email(payload: VerifyCodeRequest, request: Request, db: Session = Depends(get_db)):
+def verify_email(payload: VerifyCodeRequest, db: Session = Depends(get_db)):
     email = payload.email.strip().lower()
-    _check_otp_rate_limit(request, email)
+    _check_otp_rate_limit(email)
     _check_otp_verify_rate_limit(email)
     donor = get_donor_by_email(db, email)
     if not donor:
@@ -312,13 +308,12 @@ class DeleteAccountCodeRequest(BaseModel):
 
 @router.post("/request-account-deletion")
 def request_account_deletion(
-    request: Request,
     current_donor: Donor = Depends(get_current_donor),
     db: Session = Depends(get_db),
 ):
     """Send a 6-digit deletion confirmation code to the signed-in donor's own email."""
     email = current_donor.email
-    _check_otp_rate_limit(request, email)
+    _check_otp_rate_limit(email)
     code = _generate_code()
     _store_code(db, email, code, DELETE_ACCOUNT_PURPOSE)
     _send_code(email, code, DELETE_ACCOUNT_PURPOSE)
@@ -331,12 +326,11 @@ def request_account_deletion(
 @router.post("/verify-account-deletion")
 def verify_account_deletion(
     payload: DeleteAccountCodeRequest,
-    request: Request,
     current_donor: Donor = Depends(get_current_donor),
     db: Session = Depends(get_db),
 ):
     """Check the deletion code against the current donor's email without consuming it."""
-    _check_otp_rate_limit(request, current_donor.email)
+    _check_otp_rate_limit(current_donor.email)
     _check_otp_verify_rate_limit(current_donor.email)
     if not _verify_code(
         db, current_donor.email, payload.code.strip(), DELETE_ACCOUNT_PURPOSE, consume=False
@@ -355,7 +349,7 @@ def confirm_account_deletion(
     db: Session = Depends(get_db),
 ):
     """Verify the code and permanently delete the donor account and its data."""
-    _check_otp_rate_limit(request, current_donor.email)
+    _check_otp_rate_limit(current_donor.email)
     _check_otp_verify_rate_limit(current_donor.email)
     if not _verify_code(
         db, current_donor.email, payload.code.strip(), DELETE_ACCOUNT_PURPOSE, consume=True
