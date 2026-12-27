@@ -208,6 +208,118 @@ class CrossRolePasswordTests(unittest.TestCase):
             200,
         )
 
+    def test_forgot_password_from_other_role_endpoint_sends_code(self):
+        self.assertEqual(
+            self.client.post(
+                "/api/v1/requester-auth/signup",
+                json=requester_payload("cross1@gmail.com", "Strong1!"),
+            ).status_code,
+            201,
+        )
+        self._verify_email("requester", "cross1@gmail.com")
+
+        # User opened the donor forgot-password page by mistake.
+        res = self.client.post(
+            "/api/v1/auth/forgot-password", json={"email": "cross1@gmail.com"}
+        )
+        self.assertEqual(res.status_code, 200, res.text)
+        self.assertEqual(
+            res.json()["message"],
+            "If an account with that email exists, a verification code has been sent.",
+        )
+        code = self._latest_code("cross1@gmail.com", "reset", "requester")
+
+        self.assertEqual(
+            self.client.post(
+                "/api/v1/auth/verify-reset-code",
+                json={"email": "cross1@gmail.com", "code": code},
+            ).status_code,
+            200,
+        )
+        res = self.client.post(
+            "/api/v1/auth/reset-password",
+            json={
+                "email": "cross1@gmail.com",
+                "code": code,
+                "new_password": "Strong2@",
+            },
+        )
+        self.assertEqual(res.status_code, 200, res.text)
+        self.assertEqual(
+            self.client.post(
+                "/api/v1/requester-auth/login",
+                data={"username": "cross1@gmail.com", "password": "Strong2@"},
+            ).status_code,
+            200,
+        )
+
+    def test_forgot_password_unknown_email_stays_generic(self):
+        res = self.client.post(
+            "/api/v1/auth/forgot-password", json={"email": "nobody@gmail.com"}
+        )
+        self.assertEqual(res.status_code, 200, res.text)
+        self.assertEqual(
+            res.json()["message"],
+            "If an account with that email exists, a verification code has been sent.",
+        )
+        self.assertEqual(
+            self.db.query(VerificationCode)
+            .filter(VerificationCode.email == "nobody@gmail.com")
+            .count(),
+            0,
+        )
+
+    def test_dual_role_reset_updates_only_selected_role(self):
+        self.assertEqual(
+            self.client.post(
+                "/api/v1/auth/signup",
+                json=donor_payload("cross2@gmail.com", "Strong1!"),
+            ).status_code,
+            201,
+        )
+        self.assertEqual(
+            self.client.post(
+                "/api/v1/requester-auth/signup",
+                json=requester_payload("cross2@gmail.com", "Strong2@"),
+            ).status_code,
+            201,
+        )
+        self._verify_email("donor", "cross2@gmail.com")
+        self._verify_email("requester", "cross2@gmail.com")
+
+        self.assertEqual(
+            self.client.post(
+                "/api/v1/requester-auth/forgot-password",
+                json={"email": "cross2@gmail.com"},
+            ).status_code,
+            200,
+        )
+        code = self._latest_code("cross2@gmail.com", "reset", "requester")
+        res = self.client.post(
+            "/api/v1/requester-auth/reset-password",
+            json={
+                "email": "cross2@gmail.com",
+                "code": code,
+                "new_password": "Strong3#",
+            },
+        )
+        self.assertEqual(res.status_code, 200, res.text)
+
+        self.assertEqual(
+            self.client.post(
+                "/api/v1/auth/login",
+                data={"username": "cross2@gmail.com", "password": "Strong1!"},
+            ).status_code,
+            200,
+        )
+        self.assertEqual(
+            self.client.post(
+                "/api/v1/requester-auth/login",
+                data={"username": "cross2@gmail.com", "password": "Strong3#"},
+            ).status_code,
+            200,
+        )
+
 
 class EmailRateLimitTests(unittest.TestCase):
     @classmethod

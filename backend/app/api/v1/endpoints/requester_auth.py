@@ -17,12 +17,15 @@ from app.core.validation import (
 )
 from app.core.database import get_db
 from app.core.email import send_otp_email
-from app.core.security import blacklist_token, create_access_token, create_refresh_token, decode_refresh_token, hash_password, verify_password
+from app.core.security import blacklist_token, create_access_token, create_refresh_token, decode_refresh_token, verify_password
 from app.core.utils import utcnow_naive
 from app.crud.account import (
     DELETE_ACCOUNT_PURPOSE,
     delete_requester_account,
     ensure_password_unique_across_roles,
+    find_account_role,
+    find_valid_code_role,
+    reset_password_for_email,
 )
 from app.crud.requester import create_requester, get_requester_by_email
 from app.dependencies import get_current_requester
@@ -94,13 +97,14 @@ def _generate_code() -> str:
     return f"{secrets.randbelow(1_000_000):06d}"
 
 
-def _store_code(db: Session, email: str, code: str, purpose: str) -> None:
+def _store_code(db: Session, email: str, code: str, purpose: str,
+                role: str = "requester") -> None:
     db.query(VerificationCode).filter(
         VerificationCode.email == email,
         VerificationCode.purpose == purpose,
-        VerificationCode.role == "requester",
+        VerificationCode.role == role,
     ).delete()
-    db.add(VerificationCode(email=email, code=code, purpose=purpose, role="requester",
+    db.add(VerificationCode(email=email, code=code, purpose=purpose, role=role,
                             expires_at=utcnow_naive() + timedelta(minutes=10)))
     db.commit()
 
@@ -223,9 +227,10 @@ def logout(request: Request, response: Response):
 def forgot_password(req: EmailRequest, db: Session = Depends(get_db)):
     email = req.email.strip().lower()
     _check_otp_rate_limit(email)
-    if get_requester_by_email(db, email):
+    role = find_account_role(db, email, "requester")
+    if role:
         code = _generate_code()
-        _store_code(db, email, code, "reset")
+        _store_code(db, email, code, "reset", role=role)
         _send_code(email, code, "reset")
     return {"message": "If an account with that email exists, a verification code has been sent."}
 
@@ -247,7 +252,7 @@ def verify_reset_code(req: VerifyCodeRequest, db: Session = Depends(get_db)):
     email = req.email.strip().lower()
     _check_otp_rate_limit(email)
     _check_otp_verify_rate_limit(email)
-    if not _verify_code(db, email, req.code.strip(), "reset", consume=False):
+    if find_valid_code_role(db, email, req.code.strip(), "reset", consume=False) is None:
         raise HTTPException(status_code=400, detail="Invalid or expired code.")
     reset_rate_limit(f"otp_verify:{email}")
     return {"message": "Code verified. You may now reset your password."}
@@ -260,17 +265,10 @@ def reset_password(req: ResetPasswordRequest, db: Session = Depends(get_db)):
     _check_otp_verify_rate_limit(email)
     try:
         validate_password_strength(req.new_password)
-        ensure_password_unique_across_roles(db, email, req.new_password, "requester")
+        reset_password_for_email(db, email, req.code.strip(), req.new_password)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
-    if not _verify_code(db, email, req.code.strip(), "reset"):
-        raise HTTPException(status_code=400, detail="Invalid or expired code.")
     reset_rate_limit(f"otp_verify:{email}")
-    requester = get_requester_by_email(db, email)
-    if not requester:
-        raise HTTPException(status_code=400, detail="Invalid or expired code.")
-    requester.hashed_password = hash_password(req.new_password)
-    db.commit()
     return {"message": "Password reset successfully. You can now log in."}
 
 
