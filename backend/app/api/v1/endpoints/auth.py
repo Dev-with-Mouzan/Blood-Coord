@@ -239,11 +239,15 @@ def forgot_password(req: EmailRequest, db: Session = Depends(get_db)):
     email = req.email.strip().lower()
     _check_otp_rate_limit(email)
     role = find_account_role(db, email, "donor")
-    if role:
-        code = _generate_code()
-        _store_code(db, email, code, "reset", role=role)
-        _send_code(email, code, "reset")
-    return {"message": "If an account with that email exists, a verification code has been sent."}
+    if role is None:
+        raise HTTPException(
+            status_code=404,
+            detail="No account found for this email. Please sign up.",
+        )
+    code = _generate_code()
+    _store_code(db, email, code, "reset", role=role)
+    _send_code(email, code, "reset")
+    return {"message": "A verification code has been sent to your email."}
 
 
 @router.post("/resend-otp")

@@ -225,7 +225,7 @@ class CrossRolePasswordTests(unittest.TestCase):
         self.assertEqual(res.status_code, 200, res.text)
         self.assertEqual(
             res.json()["message"],
-            "If an account with that email exists, a verification code has been sent.",
+            "A verification code has been sent to your email.",
         )
         code = self._latest_code("cross1@gmail.com", "reset", "requester")
 
@@ -253,15 +253,14 @@ class CrossRolePasswordTests(unittest.TestCase):
             200,
         )
 
-    def test_forgot_password_unknown_email_stays_generic(self):
-        res = self.client.post(
-            "/api/v1/auth/forgot-password", json={"email": "nobody@gmail.com"}
-        )
-        self.assertEqual(res.status_code, 200, res.text)
-        self.assertEqual(
-            res.json()["message"],
-            "If an account with that email exists, a verification code has been sent.",
-        )
+    def test_forgot_password_unknown_email_returns_not_found(self):
+        for path in ("/api/v1/auth/forgot-password", "/api/v1/requester-auth/forgot-password"):
+            res = self.client.post(path, json={"email": "nobody@gmail.com"})
+            self.assertEqual(res.status_code, 404, res.text)
+            self.assertEqual(
+                res.json()["detail"],
+                "No account found for this email. Please sign up.",
+            )
         self.assertEqual(
             self.db.query(VerificationCode)
             .filter(VerificationCode.email == "nobody@gmail.com")
@@ -421,6 +420,10 @@ class EmailRateLimitTests(unittest.TestCase):
         self.assertEqual(res.status_code, 429, res.text)
 
     def test_otp_limit_follows_email_not_ip(self):
+        self._create_verified_donor("rl2@gmail.com")
+        self._create_verified_donor("rl3@gmail.com")
+        rate_limit._data = {}
+
         for attempt in range(5):
             res = self.client.post(
                 "/api/v1/auth/forgot-password",
