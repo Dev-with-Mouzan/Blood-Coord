@@ -1,5 +1,6 @@
 """Tests for unique email+password credentials across donor and requester roles."""
 
+import atexit
 import os
 import shutil
 import sys
@@ -11,12 +12,25 @@ from unittest.mock import patch
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BACKEND_DIR))
 
-_TMP_DIR = Path(tempfile.mkdtemp(prefix="blood_coord_auth_test_"))
+# Share one temp DB across test modules: the SQLAlchemy engine is created once
+# at first import, so a module-specific DATABASE_URL would be ignored by later
+# modules. Cleanup is deferred until process exit (after engine.dispose()) so
+# SQLite never sees its database file deleted underneath an open connection.
+_TMP_DIR = Path(
+    os.environ.get("BLOOD_COORD_TEST_TMP")
+    or tempfile.mkdtemp(prefix="blood_coord_auth_test_")
+)
+os.environ["BLOOD_COORD_TEST_TMP"] = str(_TMP_DIR)
 os.environ["DATABASE_URL"] = f"sqlite:///{_TMP_DIR / 'test.db'}"
 os.environ["SECRET_KEY"] = "test-secret-key-at-least-32-bytes-long"
 os.environ["REFRESH_SECRET_KEY"] = "test-refresh-secret-key-at-least-32-bytes"
 os.environ["SMTP_HOST"] = ""
 os.environ["SMTP_FROM_EMAIL"] = ""
+# Never hit the live Upstash/Redis instance from tests: its counters persist
+# across runs (5 attempts / 5 min) and cause flaky 429s on repeated local runs.
+os.environ["UPSTASH_REDIS_REST_URL"] = ""
+os.environ["UPSTASH_REDIS_REST_TOKEN"] = ""
+os.environ["REDIS_URL"] = ""
 
 import app.main as main_module  # noqa: E402
 import app.rate_limit as rate_limit  # noqa: E402
@@ -24,8 +38,16 @@ from app.core.database import Base, SessionLocal, engine  # noqa: E402
 from app.models.verification_code import VerificationCode  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
-rate_limit.RATE_LIMIT_FILE = _TMP_DIR / "rate_limit.json"
+rate_limit.RATE_LIMIT_FILE = _TMP_DIR / "test_cross_role_password_rate_limit.json"
 rate_limit._data = {}
+
+
+def _cleanup_test_files():
+    engine.dispose()
+    shutil.rmtree(_TMP_DIR, ignore_errors=True)
+
+
+atexit.register(_cleanup_test_files)
 
 
 def donor_payload(email: str, password: str) -> dict:
@@ -77,10 +99,6 @@ class CrossRolePasswordTests(unittest.TestCase):
 
     def tearDown(self):
         self.db.close()
-
-    @classmethod
-    def tearDownClass(cls):
-        shutil.rmtree(_TMP_DIR, ignore_errors=True)
 
     def _latest_code(self, email: str, purpose: str, role: str) -> str:
         entry = (
@@ -345,10 +363,6 @@ class EmailRateLimitTests(unittest.TestCase):
 
     def tearDown(self):
         self.db.close()
-
-    @classmethod
-    def tearDownClass(cls):
-        shutil.rmtree(_TMP_DIR, ignore_errors=True)
 
     def _create_verified_donor(self, email: str, password: str = "Strong1!") -> None:
         res = self.client.post("/api/v1/auth/signup", json=donor_payload(email, password))
